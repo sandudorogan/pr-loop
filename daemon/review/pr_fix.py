@@ -333,7 +333,8 @@ def saved(scratch, test):
 
 def land(wt, branch, head, message, summary):
     """Commits the fix and pushes it, with any commit an earlier pass made but failed to push.
-    None when the PR head stays as it was."""
+    A push that fails because the branch moved on origin drops those commits: they can never land
+    on the new head, and left in place they stop every later pass. None when the PR head stays as it was."""
     if changed(wt):
         message = ATTRIBUTION.sub("", message).strip() or f"fix: address review feedback\n\n{summary}"
         with tempfile.NamedTemporaryFile("w", suffix=".msg", delete=False) as fh:
@@ -346,7 +347,13 @@ def land(wt, branch, head, message, summary):
     sha = sh(["git", "rev-parse", "HEAD"], cwd=wt).strip()
     if sha == head:
         return None
-    sh(["git", "push", "-q", "origin", f"HEAD:refs/heads/{branch}"], cwd=wt)
+    try:
+        sh(["git", "push", "-q", "origin", f"HEAD:refs/heads/{branch}"], cwd=wt)
+    except SystemExit:
+        if sh(["git", "ls-remote", "origin", f"refs/heads/{branch}"], cwd=wt).split()[:1] != [head]:
+            sh(["git", "reset", "-q", "--hard", head], cwd=wt)
+            die(f"origin/{branch} moved during the pass: dropped {sha[:12]}, the next pass starts on the new head")
+        raise
     return sha
 
 

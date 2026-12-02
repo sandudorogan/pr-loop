@@ -187,6 +187,26 @@ class Worktree(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.worktree({}, False, rewritten)
 
+    def test_a_push_the_moved_branch_rejects_gives_way_to_the_new_head(self):
+        self.git("checkout", "-q", "-b", "g", self.head)
+        moved = self.commit("other", "pushed meanwhile")
+        self.git("push", "-q", "origin", "g:f")
+        Path(self.wt, "fix").write_text("fix")
+        with self.assertRaises(SystemExit):
+            fix.land(self.wt, "f", self.head, "fix: x", "")
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.wt), self.head)
+        self.worktree({}, False, moved)
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.wt), moved)
+
+    def test_a_push_that_fails_on_the_same_head_keeps_the_commit(self):
+        hook = Path(self.dir.name, "origin", "hooks", "pre-receive")
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        Path(self.wt, "fix").write_text("fix")
+        with self.assertRaises(SystemExit):
+            fix.land(self.wt, "f", self.head, "fix: x", "")
+        self.assertNotEqual(self.git("rev-parse", "HEAD", cwd=self.wt), self.head)
+
     def test_the_base_tip_follows_a_push_to_the_base(self):
         self.git("checkout", "-q", "main")
         moved = self.commit("other", "main moved")
