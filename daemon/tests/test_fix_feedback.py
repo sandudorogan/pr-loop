@@ -179,13 +179,13 @@ class Worktree(unittest.TestCase):
         self.worktree({}, False, rebased)
         self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.wt), rebased)
 
-    def test_a_commit_only_the_worktree_holds_stops_the_pass(self):
-        self.commit("local", "not pushed", cwd=self.wt)
+    def test_a_commit_stranded_by_a_moved_branch_gives_way_to_the_new_head(self):
+        self.commit("local", "push rejected", cwd=self.wt)
         self.git("checkout", "-q", "-b", "g", self.head)
-        rewritten = self.commit("feature", "rewritten")
-        self.git("push", "-q", "-f", "origin", "g:f")
-        with self.assertRaises(SystemExit):
-            self.worktree({}, False, rewritten)
+        moved = self.commit("other", "pushed meanwhile")
+        self.git("push", "-q", "origin", "g:f")
+        self.worktree({}, False, moved)
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.wt), moved)
 
     def test_a_push_the_moved_branch_rejects_gives_way_to_the_new_head(self):
         self.git("checkout", "-q", "-b", "g", self.head)

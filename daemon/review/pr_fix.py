@@ -204,7 +204,8 @@ def worktree(meta, red, resume):
     """The PR branch's worktree, created when missing, fast-forwarded to the PR head. Local changes are
     allowed only when they are the work of a tests-red pass, and dropped once that pass no longer resumes.
     Any other change is stashed: a pass that died mid-way must not park the PR for good. Local commits
-    the PR head already holds as patches (the branch was rebased or rewritten) give way to the head."""
+    the PR head does not descend from give way to the head (the reflog keeps them): a rebased branch, or a
+    fix commit whose push the moved branch rejected, which can never land and would stop every later pass."""
     branch, head = meta["headRefName"], meta["headRefOid"]
     for block in sh(["git", "worktree", "list", "--porcelain"]).strip().split("\n\n"):
         fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
@@ -230,8 +231,6 @@ def worktree(meta, red, resume):
     if ancestor("HEAD", head):
         sh(["git", "merge", "--ff-only", "-q", head], cwd=wt)
     elif not ancestor(head, "HEAD"):
-        if "+" in sh(["git", "cherry", head, "HEAD"], cwd=wt).split():
-            die(f"{wt} holds commits that PR head {head[:12]} does not")
         sh(["git", "reset", "-q", "--hard", head], cwd=wt)
     return wt
 
