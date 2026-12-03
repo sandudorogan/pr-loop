@@ -131,6 +131,12 @@ added lines of the PR's own diff again, without the files the head's `.gitattrib
 already marks its generated files, so the daemon reads that mark and keeps no list of its own. The git call runs
 only when GitHub's total is past the cap, so a normal PR costs nothing.
 
+**D42. iprally's Karma gate takes Node from the checkout's `.nvmrc`** (2026-12-03). The prelude runs
+`nvm install`, which finds `.nvmrc` up from `ui/`, uses that version and downloads it once when it is missing.
+*Why:* the prelude pinned `nvm use 22.15.1`. iprally moved to Node 24 (`.nvmrc`, `engines`, `engine-strict`), so
+`npm install` refused to start, and iprally#18215 and #16614 went `tests-red` three times and parked. The PR head
+names its own Node, so a branch from before the upgrade still builds on 22.
+
 **D37. `no-auto-fix` still merges a conflicting base** (2026-11-13). On a labeled PR of mine that conflicts with
 its base, the fix lane runs `pr_fix.py run --merge-only`: it merges the base (Codex resolves the markers), pushes,
 and hands Codex no feedback and no red CI. A project whose `fix.enabled` is false still merges nothing. A fix

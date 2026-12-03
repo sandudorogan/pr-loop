@@ -116,7 +116,7 @@
             "ui/test/*_test.cljs"
           ],
           "cwd": "ui",
-          "prelude": ". ~/.config/nvm/nvm.sh && nvm use 22.15.1 >/dev/null",
+          "prelude": ". ~/.config/nvm/nvm.sh && nvm install >/dev/null",
           "needs": [
             "ui/node_modules"
           ],

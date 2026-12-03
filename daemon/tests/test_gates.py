@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 from prs import pr_fix as fix
 from pr_loop import config, gates
 
-NODE = ". ~/.config/nvm/nvm.sh && nvm use 22.15.1 >/dev/null"
+NODE = ". ~/.config/nvm/nvm.sh && nvm install >/dev/null"
 BUILD = "(cd .. && rm -rf loyto/node_modules && npm install --prefer-offline --no-save --no-audit --no-fund) && npx shadow-cljs compile karma-test"
 IPRALLY = config.effective(config.DEFAULTS, "iprally/iprally")["fix"]["gates"]
 CLJFMT, KARMA = IPRALLY

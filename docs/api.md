@@ -728,7 +728,7 @@ it merges. `todo` moves the PR back: it drops the mark, or stores "not done" whe
       {"name": "cljfmt", "kind": "format", "when": ["*.clj", "*.cljs", "*.cljc", "*.edn"], "requires": "cljfmt",
        "run": "cljfmt fix {files}"},
       {"name": "Karma", "kind": "test", "when": ["ui/src/cljs/*.cljs", "ui/test/*_test.cljs"], "cwd": "ui",
-       "prelude": ". ~/.config/nvm/nvm.sh && nvm use 22.15.1 >/dev/null", "needs": ["ui/node_modules"],
+       "prelude": ". ~/.config/nvm/nvm.sh && nvm install >/dev/null", "needs": ["ui/node_modules"],
        "targets": {"map": [["^ui/src/cljs/(.+)\\.cljs$", "ui/test/\\1_test.cljs"]], "keep": "^ui/test/(.+_test)\\.cljs$",
                    "exists": true, "item": {"/": ".", "_": "-"}, "valid": "^[\\w.-]+$"},
        "setup": {"name": "shadow-cljs compile karma-test",

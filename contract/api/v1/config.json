@@ -1,5 +1,5 @@
 {
-  "rev": "1d81e5f4c14e", "path": "/Users/sandu.dorogan/.config/pr-loop/config.json",
+  "rev": "e77ada8545f4", "path": "/Users/sandu.dorogan/.config/pr-loop/config.json",
   "real_path": "/Users/sandu.dorogan/.local/share/chezmoi/.pr-loop/config.json", "source": "file", "error": null,
   "config": {
     "version": 1, "detect": {"roots": ["~/workdir"]}, "lanes": {"separate": false},
@@ -13,7 +13,7 @@
             },
             {
               "name": "Karma", "kind": "test", "when": ["ui/src/cljs/*.cljs", "ui/test/*_test.cljs"], "cwd": "ui",
-              "prelude": ". ~/.config/nvm/nvm.sh && nvm use 22.15.1 >/dev/null", "needs": ["ui/node_modules"],
+              "prelude": ". ~/.config/nvm/nvm.sh && nvm install >/dev/null", "needs": ["ui/node_modules"],
               "targets": {
                 "map": [["^ui/src/cljs/(.+)\\.cljs$", "ui/test/\\1_test.cljs"]], "keep": "^ui/test/(.+_test)\\.cljs$",
                 "exists": true, "item": {"/": ".", "_": "-"}, "valid": "^[\\w.-]+$"
@@ -73,7 +73,7 @@
             },
             {
               "name": "Karma", "kind": "test", "when": ["ui/src/cljs/*.cljs", "ui/test/*_test.cljs"], "cwd": "ui",
-              "prelude": ". ~/.config/nvm/nvm.sh && nvm use 22.15.1 >/dev/null", "needs": ["ui/node_modules"],
+              "prelude": ". ~/.config/nvm/nvm.sh && nvm install >/dev/null", "needs": ["ui/node_modules"],
               "targets": {
                 "map": [["^ui/src/cljs/(.+)\\.cljs$", "ui/test/\\1_test.cljs"]], "keep": "^ui/test/(.+_test)\\.cljs$",
                 "exists": true, "item": {"/": ".", "_": "-"}, "valid": "^[\\w.-]+$"
@@ -157,7 +157,7 @@
           },
           {
             "name": "Karma", "kind": "test", "when": ["ui/src/cljs/*.cljs", "ui/test/*_test.cljs"], "cwd": "ui",
-            "prelude": ". ~/.config/nvm/nvm.sh && nvm use 22.15.1 >/dev/null", "needs": ["ui/node_modules"],
+            "prelude": ". ~/.config/nvm/nvm.sh && nvm install >/dev/null", "needs": ["ui/node_modules"],
             "targets": {
               "map": [["^ui/src/cljs/(.+)\\.cljs$", "ui/test/\\1_test.cljs"]], "keep": "^ui/test/(.+_test)\\.cljs$",
               "exists": true, "item": {"/": ".", "_": "-"}, "valid": "^[\\w.-]+$"
