@@ -200,7 +200,7 @@ What stays a file:
 Every entry point runs `names.migrate()` first. It imports the old JSON files once (`pr-loop migrate -n` shows what),
 and `pr-loop migrate --reverse` exports the db back to them.
 Review worktrees: `<repo>/.claude/worktrees/.review-<N>` (one per PR, shared by its reviewers).
-Fix worktrees: the PR branch's existing worktree, else `<repo>/.claude/worktrees/<branch / → +>`.
+Fix worktrees: the PR branch's existing worktree, else `<repo>/.claude/worktrees/<branch / → +>` (`…-<N>` when another branch holds that path).
 
 ## Control API
 

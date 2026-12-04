@@ -252,6 +252,14 @@ class Worktree(unittest.TestCase):
         self.git("push", "-q", "origin", "main")
         self.assertEqual(fix.base_tip("main"), moved)
 
+    def test_a_path_another_branch_holds_gives_the_pr_its_own(self):
+        self.git("worktree", "remove", "--force", self.wt)
+        self.git("worktree", "add", "-q", "-b", "f-turn", self.wt, "main")
+        wt = fix.worktree({"headRefName": "f", "headRefOid": self.head, "number": 7}, {}, False)
+        self.assertEqual((wt, self.git("rev-parse", "HEAD", cwd=wt)), (f"{self.wt}-7", self.head))
+        self.assertEqual(os.path.realpath(fix.worktree({"headRefName": "f", "headRefOid": self.head}, {}, False)),
+                         os.path.realpath(wt))
+
     def test_red_work_stays_only_while_the_pass_resumes(self):
         Path(self.wt, "feature").write_text("red work")
         red = {"head": self.head, "paths": ["feature"]}

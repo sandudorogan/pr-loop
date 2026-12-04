@@ -208,7 +208,8 @@ def worktree(meta, red, resume):
     allowed only when they are the work of a tests-red pass, and dropped once that pass no longer resumes.
     Any other change is stashed: a pass that died mid-way must not park the PR for good. Local commits
     the PR head does not descend from give way to the head (the reflog keeps them): a rebased branch, or a
-    fix commit whose push the moved branch rejected, which can never land and would stop every later pass."""
+    fix commit whose push the moved branch rejected, which can never land and would stop every later pass.
+    A path another branch already holds (`a+b` for both `a/b` and a worktree named by hand) takes the PR number."""
     branch, head = meta["headRefName"], meta["headRefOid"]
     for block in sh(["git", "worktree", "list", "--porcelain"]).strip().split("\n\n"):
         fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
@@ -217,6 +218,7 @@ def worktree(meta, red, resume):
             break
     else:
         wt = os.path.join(names.worktrees(REPO_ROOT), branch.replace("/", "+"))
+        wt = f"{wt}-{meta['number']}" if os.path.exists(wt) else wt
         sh(["git", "fetch", "origin", branch])
         local = subprocess.run(["git", "rev-parse", "--verify", "-q", f"refs/heads/{branch}"], cwd=REPO_ROOT,
                                capture_output=True).returncode == 0
@@ -397,7 +399,7 @@ def rerun(jobs):
 def run(pr, merge_only=False):
     progress(pr, "collecting")
     meta = json.loads(sh(["gh", "pr", "view", str(pr), "--repo", REPO, "--json",
-                          "state,headRefName,headRefOid,baseRefName,mergeable"]))
+                          "number,state,headRefName,headRefOid,baseRefName,mergeable"]))
     if meta["state"] != "OPEN":
         return {"pr": pr, "status": meta["state"].lower()}
     if merge_only and meta["mergeable"] != "CONFLICTING":
