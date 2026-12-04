@@ -538,11 +538,18 @@ def feedback_key(pr):
 
 def fixable(pr, state, fixes):
     """My PR whose head the reviewers are done with (or skip), carrying feedback, a conflict or red CI no fix
-    pass has seen. A no-auto-fix PR qualifies on a conflict alone."""
+    pass has seen, or stuck red long enough for another try. A no-auto-fix PR qualifies on a conflict alone."""
     seen = state.get(str(pr["number"]), {})
     reviewed = unreviewed(pr) or seen.get("sha") == pr["headRefOid"] and seen.get("status") != "limited"
+    fixed = fixes.get(str(pr["number"]), {})
     return (pr["viewerDidAuthor"] and (not unfixed(pr) or merge_only(pr)) and reviewed
-            and fixes.get(str(pr["number"]), {}).get("key") != feedback_key(pr))
+            and (fixed.get("key") != feedback_key(pr) or stale(fixed)))
+
+
+def stale(fixed):
+    """A ci-stuck verdict older than `config.STUCK_RETRY_S`: the base may hold the fix by now (D44)."""
+    return (fixed.get("status") == "ci-stuck"
+            and time.time() - datetime.strptime(fixed["at"], "%Y-%m-%d %H:%M:%S").timestamp() > config.STUCK_RETRY_S)
 
 
 def fixing(pr, state, fixes):

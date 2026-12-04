@@ -28,7 +28,7 @@ the next pass on the same head tests it again and carries on from there, and a n
 a base that moved under a conflict: its merge is what the gates lack.
 Any other local change (a pass that died mid-way) is stashed, never lost.
 """
-import argparse, fcntl, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, calendar, fcntl, json, os, re, shutil, subprocess, sys, tempfile, time
 
 DIR = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [DIR, os.path.dirname(DIR)]
@@ -190,6 +190,13 @@ def progress(pr, step, items=(), conflict=False):
 
 
 # ---------------------------------------------------------------- worktree
+
+def aged(head):
+    """The head commit is older than `config.STUCK_RETRY_S`: a stuck job may go green on a newer base by now, and a
+    merge pushed for one waits that long before the next."""
+    date = gh(f"repos/{REPO}/commits/{head}")["commit"]["committer"]["date"]
+    return time.time() - calendar.timegm(time.strptime(date, "%Y-%m-%dT%H:%M:%SZ")) > config.STUCK_RETRY_S
+
 
 def base_tip(branch):
     """The base branch's tip on origin. GitHub's baseRefOid moves only when the PR head is pushed."""
@@ -418,18 +425,19 @@ def run(pr, merge_only=False):
     prior = {} if merge_only else state.get("red", {})
     resume = resumes(prior, meta)
     conflict = meta["mergeable"] == "CONFLICTING" and not resume
-    if not items and not conflict and not resume:
-        red_jobs = stuck(jobs, state)
-        return {"pr": pr, "status": "ci-stuck", "summary": f"{', '.join(red_jobs)} red after {CI_TRIES} refuted looks, "
-                                                           f"needs a human"} if red_jobs else \
-            {"pr": pr, "status": "nothing-to-fix"}
+    red_jobs = [] if items or conflict or resume else stuck(jobs, state)
+    stuck_red = {"pr": pr, "status": "ci-stuck",
+                 "summary": f"{', '.join(red_jobs)} red after {CI_TRIES} refuted looks, needs a human"}
+    catch_up = bool(red_jobs) and aged(meta["headRefOid"])
+    if not items and not conflict and not resume and not catch_up:
+        return stuck_red if red_jobs else {"pr": pr, "status": "nothing-to-fix"}
     step = lambda name: progress(pr, name, items, conflict)
     wt = worktree(meta, prior, resume)
     conv = project_conventions(wt, meta, items)
     os.makedirs(names.SCRATCH, exist_ok=True)
     scratch = tempfile.mkdtemp(prefix=f"{pr}-", dir=names.SCRATCH)
     try:
-        if conflict:
+        if conflict or catch_up:
             step("merging")
             session, merged = merge(pr, wt, meta, state.get("session"), scratch, conv)
             if not merged:
@@ -439,9 +447,12 @@ def run(pr, merge_only=False):
         if not items and not resume:
             step("pushing")
             pushed = land(wt, meta["headRefName"], meta["headRefOid"], "", "")
+            if catch_up and not pushed:
+                return stuck_red
+            fresh = f" for a fresh run of {', '.join(red_jobs)}" if catch_up else ""
             return {"pr": pr, "worktree": wt, "status": "pushed" if pushed else "no-changes", "pushed": pushed,
                     "merged": True, "fixed": 0, "refuted": 0, "deferred": 0,
-                    "summary": f"merged origin/{meta['baseRefName']}" if pushed else "base already merged"}
+                    "summary": f"merged origin/{meta['baseRefName']}{fresh}" if pushed else "base already merged"}
         path = os.path.join(scratch, "feedback.json")
         json.dump([{k: v for k, v in i.items() if k not in ("top", "id", "count", "run")} for i in items], open(path, "w"), indent=2)
         prompt = fix_prompt(pr, meta, path, conv)

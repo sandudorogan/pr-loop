@@ -1,5 +1,6 @@
 import os
 import tempfile
+from datetime import datetime, timedelta
 import unittest
 from unittest.mock import patch
 
@@ -162,6 +163,14 @@ class Lanes(unittest.TestCase):
         self.assertTrue(rq.fixable(p, self.reviewed(), {}))
         self.assertTrue(rq.fixable(p, self.reviewed(), {"1": {"key": "old"}}))
         self.assertFalse(rq.fixable(p, self.reviewed(), {"1": {"key": rq.feedback_key(p)}}))
+
+    def test_a_stuck_verdict_rearms_once_it_is_older_than_the_retry_window(self):
+        p, at = pr(), lambda h: (datetime.now() - timedelta(hours=h)).strftime("%Y-%m-%d %H:%M:%S")
+        stuck = lambda h: {"1": {"key": rq.feedback_key(p), "status": "ci-stuck", "at": at(h)}}
+        self.assertTrue(rq.fixable(p, self.reviewed(), stuck(7)))
+        self.assertFalse(rq.fixable(p, self.reviewed(), stuck(1)))
+        self.assertFalse(rq.fixable(p, self.reviewed(), {"1": {"key": rq.feedback_key(p), "status": "tests-red",
+                                                               "at": at(7)}}))
 
     def test_fixable_is_not_for_a_colleagues_pr_or_a_no_auto_fix_label(self):
         self.assertFalse(rq.fixable(pr(mine=False), self.reviewed(), {}))

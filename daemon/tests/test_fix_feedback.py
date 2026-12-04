@@ -2,6 +2,7 @@ from pathlib import Path
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -310,6 +311,36 @@ class MergeOnly(unittest.TestCase):
         out, wt, land = self.run_pass("MERGEABLE")
         self.assertEqual(out["status"], "nothing-to-fix")
         wt.assert_not_called()
+
+
+class StuckRetry(unittest.TestCase):
+    """build failed 3 refuted looks ago; the head commit is `age` hours old."""
+
+    def run_pass(self, age, pushed="p"):
+        meta = '{"state": "OPEN", "headRefName": "b", "headRefOid": "h", "baseRefName": "main", "mergeable": "MERGEABLE"}'
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - age * 3600))
+        with patch.object(fix, "sh", return_value=meta), patch.object(fix, "base_tip", return_value="t"), \
+                patch.object(fix, "load", return_value={"ci_tries": {"build": ["a", "b", "c"]}}), \
+                patch.object(fix, "save"), patch.object(fix, "checks", return_value=[check_run("build")]), \
+                patch.object(fix, "feedback", return_value=[]), patch.object(fix, "gh", return_value={
+                    "commit": {"committer": {"date": at}}}), patch.object(fix, "worktree", return_value="/wt"), \
+                patch.object(fix, "project_conventions"), patch.object(fix, "merge", return_value=("s", True)) as merge, \
+                patch.object(fix, "land", return_value=pushed), patch.object(fix, "progress"):
+            return fix.run(1), merge
+
+    def test_a_fresh_head_stays_stuck_without_a_merge(self):
+        out, merge = self.run_pass(1)
+        self.assertEqual(out["status"], "ci-stuck")
+        merge.assert_not_called()
+
+    def test_an_aged_head_merges_the_base_for_a_fresh_run(self):
+        out, merge = self.run_pass(7)
+        self.assertEqual((out["status"], out["summary"]), ("pushed", "merged origin/main for a fresh run of build"))
+        merge.assert_called_once()
+
+    def test_an_aged_head_already_on_the_base_stays_stuck(self):
+        out, _ = self.run_pass(7, pushed=None)
+        self.assertEqual(out["status"], "ci-stuck")
 
 
 if __name__ == "__main__":

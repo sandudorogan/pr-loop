@@ -16,6 +16,7 @@ CODEX_EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"]
 CLAUDE_MODELS = ["opus", "sonnet", "haiku"]
 PROMPTS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "review", "prompts")
 CODEX_HOME = os.path.expanduser("~/.codex")
+STUCK_RETRY_S = 6 * 3600
 
 DEFAULTS = json.loads(r'''
 {

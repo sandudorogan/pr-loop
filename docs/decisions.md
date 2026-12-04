@@ -146,6 +146,15 @@ now stored too (it was dropped on save), so a handled comment never comes back. 
 lists as `fix queued`, never `ready`: iprally#18261, #18264 and #18265 waited in the fix pool while the app
 showed them Parked.
 
+**D44. A `ci-stuck` PR merges a newer base every 6 hours** (2026-12-04). Past `fix.ci_tries` refuted looks at one
+job, the fix lane still parks the PR as `ci-stuck`, and Codex gets no more looks. Once the verdict and the head
+commit are both older than `config.STUCK_RETRY_S` (6 h), a pass merges the base and pushes it for a fresh CI run.
+A green run clears the job's tries. If the base is already in, the PR stays `ci-stuck` for another 6 h. *Why:*
+`ci-stuck` was final, because nothing moved the feedback key. iprally#18215 went red on a Prior Art test it never
+touched, a failure that came with the Dec 3 base. Today's base runs that suite green on other PRs, but #18215 sat
+parked for a day. A human still owns a failure that the PR itself causes. The retry costs at most one CI run every
+6 hours.
+
 **D37. `no-auto-fix` still merges a conflicting base** (2026-11-13). On a labeled PR of mine that conflicts with
 its base, the fix lane runs `pr_fix.py run --merge-only`: it merges the base (Codex resolves the markers), pushes,
 and hands Codex no feedback and no red CI. A project whose `fix.enabled` is false still merges nothing. A fix
