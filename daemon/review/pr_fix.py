@@ -28,7 +28,7 @@ the next pass on the same head tests it again and carries on from there, and a n
 a base that moved under a conflict: its merge is what the gates lack.
 Any other local change (a pass that died mid-way) is stashed, never lost.
 """
-import argparse, fcntl, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, fcntl, json, os, re, shutil, subprocess, sys, tempfile, time
 
 DIR = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [DIR, os.path.dirname(DIR)]
@@ -115,8 +115,12 @@ def mine_last(comments, me):
 
 
 def feedback(pr, head, state):
-    """Deferred threads come back only when someone adds a comment; handled review bodies never do."""
+    """Deferred threads come back only when someone adds a comment; handled review bodies never do. A colleague's
+    review or comment counts from the head commit on, or from when the last pass collected if that is earlier:
+    an approval posted while a pass ran sits on the head that pass's push left behind."""
     me = sh(["gh", "api", "user", "--jq", ".login"]).strip()
+    committed = gh(f"repos/{REPO}/commits/{head}")["commit"]["committer"]["date"]
+    since = min(committed, state.get("collected", committed))
     deferred, handled = state.get("deferred", {}), state.get("handled_reviews", [])
     items = []
     for t in threads(pr):
@@ -128,17 +132,16 @@ def feedback(pr, head, state):
                       "outdated": t["isOutdated"], "top": comments[0]["databaseId"], "count": len(comments),
                       "comments": [{"author": login(c), "body": c["body"]} for c in comments]})
     for r in (r for page in gh(f"repos/{REPO}/pulls/{pr}/reviews?per_page=100", "--paginate", "--slurp") for r in page):
-        body = r.get("body") or ""
-        if (r["commit_id"] == head and body.strip() and FYI_MARKER not in body and r["id"] not in handled
-                and (login(r) != me or AGENT_MARKER in body)):
+        body, colleague = r.get("body") or "", login(r) != me
+        if ((r["commit_id"] == head or colleague and r["submitted_at"] > since) and body.strip()
+                and FYI_MARKER not in body and r["id"] not in handled and (colleague or AGENT_MARKER in body)):
             items.append({"ref": f"review:{r['id']}", "kind": "review", "author": login(r), "body": body,
                           "url": r["html_url"], "id": r["id"]})
-    return items + conversation(pr, head, me, state.get("handled_comments", []))
+    return items + conversation(pr, since, me, state.get("handled_comments", []))
 
 
-def conversation(pr, head, me, handled):
-    """Colleagues' PR comments posted after the head commit. Bots (preview links, Linear backlinks) never count."""
-    since = gh(f"repos/{REPO}/commits/{head}")["commit"]["committer"]["date"]
+def conversation(pr, since, me, handled):
+    """Colleagues' PR comments posted after `since`. Bots (preview links, Linear backlinks) never count."""
     return [{"ref": f"comment:{c['id']}", "kind": "comment", "author": login(c), "body": c["body"],
              "url": c["html_url"], "id": c["id"]}
             for page in gh(f"repos/{REPO}/issues/{pr}/comments?per_page=100", "--paginate", "--slurp") for c in page
@@ -408,6 +411,7 @@ def run(pr, merge_only=False):
     green = {c["name"] for c in jobs if c["conclusion"] == "success"}
     state["ci_tries"] = {n: r for n, r in state.get("ci_tries", {}).items() if n not in green}
     save(pr, state)
+    collected = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     items = [] if merge_only else feedback(pr, meta["headRefOid"], state) + failed_jobs(jobs, state)
     prior = {} if merge_only else state.get("red", {})
     resume = resumes(prior, meta)
@@ -487,7 +491,7 @@ def run(pr, merge_only=False):
         job["ref"]: f"Red after {CI_TRIES} looks, leaving it to a human." if job not in retry
         else f"Merged {base} for a fresh run." if caught_up else "" if pushed else "Rerunning it."
         for job, _ in refuted})
-    state["ci_tries"] = tries
+    state["ci_tries"], state["collected"] = tries, collected
     state["handled_reviews"] = state.get("handled_reviews", []) + [i["id"] for i in items if i["kind"] == "review"]
     state["handled_comments"] = state.get("handled_comments", []) + [i["id"] for i in items if i["kind"] == "comment"]
     state["handled_jobs"] = state.get("handled_jobs", []) + [i["id"] for i in items if i["kind"] == "ci"]

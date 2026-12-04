@@ -137,6 +137,15 @@ only when GitHub's total is past the cap, so a normal PR costs nothing.
 `npm install` refused to start, and iprally#18215 and #16614 went `tests-red` three times and parked. The PR head
 names its own Node, so a branch from before the upgrade still builds on 22.
 
+**D43. A colleague's approval with comments goes to the fix lane** (2026-12-04). The approval, and any review or
+PR comment a colleague posts after it, is feedback like a change request. A colleague's review or comment counts
+from the head commit on, or from when the last fix pass collected (`fix_state.collected`) when that is earlier.
+*Why:* review bodies counted on the head only. An approval posted while a pass ran sat on the head that pass's push
+left behind, and was never read. Agent reviews stay head-only: a new round replaces them. `handled_comments` is
+now stored too (it was dropped on save), so a handled comment never comes back. A head the fix lane owes a pass
+lists as `fix queued`, never `ready`: iprally#18261, #18264 and #18265 waited in the fix pool while the app
+showed them Parked.
+
 **D37. `no-auto-fix` still merges a conflicting base** (2026-11-13). On a labeled PR of mine that conflicts with
 its base, the fix lane runs `pr_fix.py run --merge-only`: it merges the base (Codex resolves the markers), pushes,
 and hands Codex no feedback and no red CI. A project whose `fix.enabled` is false still merges nothing. A fix

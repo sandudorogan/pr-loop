@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS reviewer_results (repo TEXT, number INT, sha TEXT, re
 CREATE TABLE IF NOT EXISTS fixes (repo TEXT, number INT, sha TEXT, key TEXT, status TEXT, note TEXT, errors INT,
   gate TEXT, at TEXT, PRIMARY KEY (repo, number));
 CREATE TABLE IF NOT EXISTS fix_state (repo TEXT, number INT, session TEXT, handled_reviews TEXT, handled_jobs TEXT,
-  deferred TEXT, ci_tries TEXT, reruns TEXT, red TEXT, at TEXT, PRIMARY KEY (repo, number));
+  deferred TEXT, ci_tries TEXT, reruns TEXT, red TEXT, at TEXT, handled_comments TEXT, collected TEXT,
+  PRIMARY KEY (repo, number));
 CREATE TABLE IF NOT EXISTS clean_reviews (repo TEXT, number INT, sha TEXT, reviewer TEXT, at TEXT,
   PRIMARY KEY (repo, number, sha, reviewer));
 CREATE TABLE IF NOT EXISTS next (pos INTEGER PRIMARY KEY, repo TEXT, number INT, UNIQUE (repo, number));
@@ -62,9 +63,10 @@ def _columns(*columns):
 
 
 # Every statement is IF NOT EXISTS, so a version that only adds tables re-runs the schema. v2: paused_prs, v3: done_prs,
-# v4: history.author_name and events.author_name (a fresh db already has them from the schema), v5: scopes, v6: runs.fix.
+# v4: history.author_name and events.author_name (a fresh db already has them from the schema), v5: scopes, v6: runs.fix,
+# v7: fix_state.handled_comments and fix_state.collected.
 UPGRADES = [_schema] * 3 + [_columns(("history", "author_name"), ("events", "author_name")), _schema,
-                            _columns(("runs", "fix"))]
+                            _columns(("runs", "fix")), _columns(("fix_state", "handled_comments"), ("fix_state", "collected"))]
 
 _local = threading.local()
 COMMITS = []
@@ -263,7 +265,7 @@ def rearm_fix(repo, n):
         c.execute("UPDATE fixes SET key = NULL, errors = 0 WHERE repo = ? AND number = ?", (repo, int(n)))
 
 
-FIX_STATE_JSON = ("handled_reviews", "handled_jobs", "deferred", "ci_tries", "reruns", "red")
+FIX_STATE_JSON = ("handled_reviews", "handled_comments", "handled_jobs", "deferred", "ci_tries", "reruns", "red")
 
 
 def _scope(row):
@@ -291,7 +293,7 @@ def put_scope(repo, n, entry):
 
 
 def _fix_state(row):
-    state = {"session": row["session"]} | {k: _load(row[k]) for k in FIX_STATE_JSON}
+    state = {k: row[k] for k in ("session", "collected")} | {k: _load(row[k]) for k in FIX_STATE_JSON}
     return {k: v for k, v in state.items() if v is not None}
 
 
@@ -308,7 +310,7 @@ def fix_states(repo):
 
 def put_fix_state(repo, n, state):
     with tx() as c:
-        _put(c, "fix_state", repo, n, session=state.get("session"), at=now(),
+        _put(c, "fix_state", repo, n, session=state.get("session"), collected=state.get("collected"), at=now(),
              **{k: _dump(state.get(k)) for k in FIX_STATE_JSON})
 
 

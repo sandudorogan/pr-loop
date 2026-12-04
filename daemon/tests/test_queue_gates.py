@@ -238,8 +238,17 @@ class Row(unittest.TestCase):
         self.assertEqual(rq.row(pr(mine=False), self.seen(), {}, []), (3, "ready", "2026-10-25 10:00:00"))
         self.assertEqual(rq.row(pr(mine=False), self.seen("posted", "quality-only"), {}, []),
                          (3, "ready", "quality notes only"))
-        self.assertEqual(rq.row(pr(), self.seen("posted", "posted"), {}, [], {"sha": HEAD, "status": "refuted-only"}),
-                         (3, "ready", "fix refuted-only"))
+        settled = {"sha": HEAD, "status": "refuted-only", "key": rq.feedback_key(pr())}
+        self.assertEqual(rq.row(pr(), self.seen("posted", "posted"), {}, [], settled), (3, "ready", "fix refuted-only"))
+
+    def test_an_approval_with_comments_reopens_the_fix_lane(self):
+        settled = {"sha": HEAD, "status": "nothing-to-fix", "key": rq.feedback_key(pr())}
+        self.assertEqual(rq.row(pr(reviews=1), self.seen(), {}, [], settled), (4, "clean", "fix queued"))
+        self.assertEqual(rq.row(pr(reviews=1), self.seen("posted", "posted"), {}, [], settled),
+                         (4, "posted", "fix queued"))
+        baseline = self.seen("baseline", None)
+        self.assertEqual(rq.row(pr(reviews=1, approvals=[False]), baseline, {}, []), (4, "baseline", "fix queued"))
+        self.assertEqual(rq.row(pr(), self.seen(), {}, [], settled), (3, "ready", "2026-10-25 10:00:00"))
 
     def test_a_posted_head_waits_on_the_fix_lane(self):
         seen = self.seen("posted", "posted")

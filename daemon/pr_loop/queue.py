@@ -1087,7 +1087,8 @@ def reviewing(repo):
 
 
 def row(pr, seen, now, first, fixed={}):
-    """(group, status, detail): 0 reviewing or fixing, 1 queued, 3 ready to approve, 4 idle."""
+    """(group, status, detail): 0 reviewing or fixing, 1 queued, 3 ready to approve, 4 idle. A head the fix lane
+    owes a pass is never ready: a colleague's approval with comments, or a review after it, re-opens the lane."""
     requested = pr["requested"] or pr["number"] in first
     if requested and seen.get("status") == "baseline":
         seen = {}
@@ -1095,13 +1096,15 @@ def row(pr, seen, now, first, fixed={}):
         lane, _, at = now[pr["number"]].rpartition(" ")
         return 0, "fixing" if lane == "fix" else "reviewing", f"since {at}"
     if seen.get("sha") == pr["headRefOid"]:
-        if ready(pr, seen, fixed):
+        key = str(pr["number"])
+        due = fixable(pr, {key: seen}, {key: fixed})
+        if ready(pr, seen, fixed) and not due:
             return 3, "ready", f"fix {fixed['status']}" if seen["status"] == "posted" and pr["viewerDidAuthor"] \
                 else "quality notes only" if seen["verdict"] == "quality-only" else seen["at"]
         owed = seen["status"] == "posted" and pr["viewerDidAuthor"]
-        detail = (f"fix {fixed['status']}" if fixed.get("sha") == pr["headRefOid"]
+        detail = (f"fix {fixed['status']}" if fixed.get("sha") == pr["headRefOid"] and not (due and fixed.get("key"))
                   else NO_FIX if owed and labeled(pr, NO_FIX) else "fix lane off" if owed and unfixed(pr)
-                  else "fix queued" if owed else seen["at"])
+                  else "fix queued" if owed or due else seen["at"])
         return 4, seen.get("verdict") or seen["status"], detail
     if pr["repo"] not in checkouts():
         return 4, "skipped", "no checkout"

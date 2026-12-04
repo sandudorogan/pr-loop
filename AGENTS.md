@@ -46,7 +46,7 @@ One process serves every project. Clients (the CLI, the app) read and change its
   is listed `no-checkout`, and its PRs are `skipped` rows. The daemon logs `projects: …` when the list changes.
 - **New projects take the defaults:** both lanes on. Built-in overrides: `iprally/gitops` has review off, `iprally/iprally` has its fixer gates.
 - **Review lane:** my PRs, PRs that request my review, PRs assigned to me, PRs I reviewed before, in every active project.
-- **Fix lane:** my PRs only. Input = unresolved threads, review bodies on the head, colleagues' PR comments after the head commit, failed Actions jobs, base conflict. `no-auto-fix` leaves only the conflict: a merge-only pass.
+- **Fix lane:** my PRs only. Input = unresolved threads, review bodies on the head, colleagues' reviews (an approval with comments too) and PR comments after the head commit or the last pass's collect, failed Actions jobs, base conflict. `no-auto-fix` leaves only the conflict: a merge-only pass.
 - **Scope lane** (PR Lens, D38): every PR on the to-do list. Pass 1 summarizes the diff blind to the PR text, pass 2
   judges it against the title and body: `focused` · `some-creep` · `sprawling`. Its own pool and held set, no per-PR
   lock, no `runs` row: it never blocks a review or a fix. Own diff unchanged on a new head = summary kept, no Codex.
@@ -176,7 +176,7 @@ One code path owns each table:
 | `pr_overrides` | API (`PATCH`/`DELETE …/config`) | `(repo, number)` → partial `review.*`/`fix.*` config |
 | `paused_prs` | API (`POST …/pause`, `…/resume`) | `(repo, number)` → `at`; neither lane takes the PR, its row is `paused` |
 | `done_prs` | API (`POST …/done`, `…/todo`) | `(repo, number)` → `{done, at}`; done = off the to-do list and both lanes; "not done" keeps an approved PR listed |
-| `fix_state` | pr_fix.py | Codex session, handled reviews/jobs, deferred threads, `ci_tries`, `reruns`, `red` |
+| `fix_state` | pr_fix.py | Codex session, handled reviews/comments/jobs, `collected` (when the last pass read the feedback), deferred threads, `ci_tries`, `reruns`, `red` |
 | `clean_reviews` | pr_review.py | `(repo, number, sha, reviewer)` heads a reviewer cleared; 30 days |
 | `scopes` | scope lane | `(repo, number)` → `{sha, of, status, summary, files, error, errors, at}`: `sha` = last pass's head, `of` = the head `summary` describes |
 | `meta` | daemon | `paused`, `events_epoch`, `imported_at`, `history_seeded` |

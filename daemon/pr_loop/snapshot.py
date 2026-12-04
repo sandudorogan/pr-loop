@@ -62,7 +62,7 @@ def entry(pr, rows, runs, cfg, first, override, paused, done):
     group, status, detail = q.row(pr, seen, now, first, fixed)
     if paused and group:
         group, status, detail = 5, "paused", f"since {datetime.fromisoformat(paused).astimezone():%a %H:%M}"
-    run = runs.get((repo, n))
+    run, fixable = runs.get((repo, n)), q.fixable(pr, rows["reviews"], rows["fixes"])
     return {
         "key": f"{repo}#{n}", "repo": repo, "number": n, "title": pr["title"], "url": q.url(repo, n),
         **history.author(pr), "mine": pr["viewerDidAuthor"], "draft": pr["isDraft"],
@@ -81,9 +81,9 @@ def entry(pr, rows, runs, cfg, first, override, paused, done):
         "fix": {k: v for k, v in fixed.items() if k not in ("key", "gate")}
         | {"current": fixed["sha"] == head, "parked": fixed["errors"] >= config.effective(cfg, repo, override)["fix"]["max_errors"], "at": iso(fixed["at"])}
         if fixed else None,
-        "fix_queued": q.fixing(pr, rows["reviews"], rows["fixes"]), "override": config.paths(override or {}),
+        "fix_queued": fixable or q.fixing(pr, rows["reviews"], rows["fixes"]), "override": config.paths(override or {}),
         "scope": scope.item(rows["scopes"].get(n), head),
-        "fixable": q.fixable(pr, rows["reviews"], rows["fixes"]),
+        "fixable": fixable,
     }
 
 

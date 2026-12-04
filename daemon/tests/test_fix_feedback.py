@@ -104,13 +104,52 @@ class Conversation(unittest.TestCase):
                     "html_url": f"https://github.com/o/r/pull/7#issuecomment-{id}"}
         pages = [[issue(1, "rev"), issue(2, "me"), issue(3, "pvbctl", "Bot"), issue(4, "rev", at="2026-10-23T11:00:00Z")],
                  [issue(5, "rev"), issue(6, "other")]]
-        commit = {"commit": {"committer": {"date": "2026-10-23T11:24:46Z"}}}
-        with patch.object(fix, "gh", side_effect=[commit, pages]) as gh:
-            items = fix.conversation(7, "abc", "me", [5])
+        with patch.object(fix, "gh", return_value=pages):
+            items = fix.conversation(7, "2026-10-23T11:24:46Z", "me", [5])
         self.assertEqual([i["id"] for i in items], [1, 6])
         self.assertEqual(items[0], {"ref": "comment:1", "kind": "comment", "author": "rev", "body": "body 1",
                                     "url": "https://github.com/o/r/pull/7#issuecomment-1", "id": 1})
-        gh.assert_any_call(f"repos/{fix.REPO}/commits/abc")
+
+
+class Feedback(unittest.TestCase):
+    """The head commit is from 10:00; the last pass collected at 09:00 and pushed it."""
+
+    def items(self, reviews, comments=(), state=None):
+        commit = {"commit": {"committer": {"date": "2026-12-04T10:00:00Z"}}}
+        with patch.object(fix, "sh", return_value="me\n"), patch.object(fix, "threads", return_value=[]), \
+                patch.object(fix, "gh", side_effect=[commit, [reviews], [list(comments)]]) as gh:
+            items = fix.feedback(7, "head", {"collected": "2026-12-04T09:00:00Z"} if state is None else state)
+        gh.assert_any_call(f"repos/{fix.REPO}/commits/head")
+        return [i["ref"] for i in items]
+
+    def review(self, id, at, login="rev", sha="old", body="Approved. Please rename `x`."):
+        return {"id": id, "user": {"login": login}, "body": body, "commit_id": sha, "submitted_at": at,
+                "html_url": f"https://github.com/o/r/pull/7#pullrequestreview-{id}"}
+
+    def comment(self, id, at):
+        return {"id": id, "user": {"login": "other", "type": "User"}, "body": "Also add a test.", "created_at": at,
+                "html_url": f"https://github.com/o/r/pull/7#issuecomment-{id}"}
+
+    def test_an_approval_posted_while_the_last_pass_ran_counts_on_the_head_it_left_behind(self):
+        self.assertEqual(self.items([self.review(1, "2026-12-04T09:30:00Z")]), ["review:1"])
+
+    def test_colleagues_asking_for_more_after_the_approval_count_too(self):
+        refs = self.items([self.review(1, "2026-12-04T09:30:00Z"), self.review(2, "2026-12-04T09:40:00Z", "other")],
+                          [self.comment(3, "2026-12-04T09:45:00Z")])
+        self.assertEqual(refs, ["review:1", "review:2", "comment:3"])
+
+    def test_older_handled_and_agent_reviews_of_an_older_head_do_not(self):
+        marked = f"{fix.AGENT_MARKER} reviewer=opus round=1 sha=old -->\n**[high] t**"
+        reviews = [self.review(1, "2026-12-04T08:00:00Z"), self.review(2, "2026-12-04T09:30:00Z"),
+                   self.review(3, "2026-12-04T09:30:00Z", "me", body=marked),
+                   self.review(4, "2026-12-04T09:30:00Z", body=""),
+                   self.review(5, "2026-12-04T08:00:00Z", "me", "head", marked)]
+        self.assertEqual(self.items(reviews, state={"collected": "2026-12-04T09:00:00Z", "handled_reviews": [2]}),
+                         ["review:5"])
+
+    def test_without_an_earlier_pass_the_head_commit_is_the_floor(self):
+        self.assertEqual(self.items([self.review(1, "2026-12-04T09:30:00Z"), self.review(2, "2026-12-04T10:30:00Z")],
+                                    [self.comment(3, "2026-12-04T09:30:00Z")], {}), ["review:2"])
 
 
 class Resumes(unittest.TestCase):

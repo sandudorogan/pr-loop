@@ -363,7 +363,7 @@ Snapshot rules (they reproduce `show()` and `row()` in `queue.py`):
 | `fix.status` | string | fix status vocabulary (AGENTS.md) |
 | `fix.errors` | int | errored or red passes in a row |
 | `fix.parked` | bool | `errors >= fix.max_errors`: no pass until the feedback key moves or `POST …/fix` |
-| `fix_queued` | bool | `fixing()`: the fix lane still owes this head a pass |
+| `fix_queued` | bool | `fixable()` or `fixing()`: the fix lane still owes this head a pass, a colleague's approval with comments included (D43) |
 | `override` | [string] | config paths the PR overrides (§4.10), e.g. `["review.enabled", "review.reviewers"]`; `[]` = none. The row shows a badge |
 | `scope` | object \| null | the scope lane's result (D38): what the PR changes and whether that matches its claim; null before its first pass |
 | `scope.status` | `running` \| `ready` \| `failed` \| `limited` | the pass on the head: in flight, done, failed (retried up to 3×), Codex at its usage limit (retried) |

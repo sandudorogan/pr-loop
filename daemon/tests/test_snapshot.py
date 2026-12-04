@@ -60,7 +60,7 @@ def script():
     db.put_reviewer_result(MONOREPO, 13, HEAD, "quality", {"result": "posted", "engine": "claude", "round": 2,
                                                            "digest": digest("medium", "low"), "url": "u/q"})
     db.put_review(MONOREPO, 14, review())
-    db.put_fix(MONOREPO, 14, fix("refuted-only"))
+    db.put_fix(MONOREPO, 14, fix("refuted-only") | {"key": rq.feedback_key(item(14))})
     db.put_scope(MONOREPO, 14, {"sha": HEAD, "of": HEAD, "status": "ready", "summary": {
         "verdict": "some-creep", "reason": "r", "intent": "i", "stated": "s", "touches": [],
         "changes": [{"kind": "added", "area": "A", "what": "w", "files": ["a.py"], "in_scope": False, "note": "n"}]}})
@@ -166,9 +166,14 @@ class Snapshot(unittest.TestCase):
         self.assertEqual(snap["counts"], {"active": 2, "queued": 2, "ready": 3, "idle": 6, "paused": 0})
         self.assertEqual(snap["lanes"]["pools"],
                          [{"id": "review", "lane": "review", "repo": None, "workers": 3, "busy": 1, "pending": 2},
-                          {"id": "fix", "lane": "fix", "repo": None, "workers": 3, "busy": 1, "pending": 4}])
+                          {"id": "fix", "lane": "fix", "repo": None, "workers": 3, "busy": 1, "pending": 3}])
         self.assertEqual([(p["repo"], p["review"], p["fix"], p["prs"]) for p in snap["projects"]],
                          [(MONOREPO, True, True, 12), (GITOPS, False, True, 2)])
+
+    def test_an_approval_with_comments_after_a_settled_pass_queues_a_fix(self):
+        self.prs = [dict(p, reviews={"totalCount": 1}) if p["number"] == 14 else p for p in self.prs]
+        item = self.items()["iprally/iprally#14"]
+        self.assertEqual((item["group"], item["detail"], item["fix_queued"]), ("idle", "fix queued", True))
 
     def test_a_paused_pr_goes_last_and_a_live_run_stays_active(self):
         db.pause_pr(MONOREPO, 10, True)

@@ -47,7 +47,7 @@ class Connection(DbCase):
         self.assertEqual(c.execute("PRAGMA journal_mode").fetchone()[0], "wal")
         self.assertEqual(c.execute("PRAGMA busy_timeout").fetchone()[0], 10_000)
         self.assertEqual(c.execute("PRAGMA synchronous").fetchone()[0], 1)
-        self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 6)
+        self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 7)
         self.assertEqual(len(db.meta_get("events_epoch")), 6)
 
     def test_upgrade_from_version_one_adds_paused_prs(self):
@@ -55,7 +55,7 @@ class Connection(DbCase):
         self.sql("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         self.sql("PRAGMA user_version = 1")
         db.pause_pr(R, 1, True)
-        self.assertEqual((list(db.paused_prs()), self.sql("PRAGMA user_version")), ([(R, 1)], [(6,)]))
+        self.assertEqual((list(db.paused_prs()), self.sql("PRAGMA user_version")), ([(R, 1)], [(7,)]))
         db.pause_pr(R, 1, False)
         self.assertEqual(db.paused_prs(), {})
 
@@ -88,10 +88,20 @@ class Connection(DbCase):
         self.sql("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         self.sql("CREATE TABLE runs (repo TEXT, number INT, pid INT, lane TEXT, since TEXT, reviewers TEXT, "
                  "PRIMARY KEY (repo, number))")
+        self.sql("CREATE TABLE fix_state (repo TEXT, number INT, PRIMARY KEY (repo, number))")
         self.sql("PRAGMA user_version = 5")
         db.run_start(R, 1, "fix")
         db.run_fix(R, 1, {"step": "fixing"})
         self.assertEqual(db.live_runs(R)[1]["fix"], {"step": "fixing"})
+
+    def test_upgrade_from_version_six_keeps_the_handled_comments_and_the_collect_time(self):
+        os.makedirs(os.path.dirname(self.path))
+        self.sql("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        self.sql("CREATE TABLE fix_state (repo TEXT, number INT, session TEXT, handled_reviews TEXT, handled_jobs TEXT, "
+                 "deferred TEXT, ci_tries TEXT, reruns TEXT, red TEXT, at TEXT, PRIMARY KEY (repo, number))")
+        self.sql("PRAGMA user_version = 6")
+        db.put_fix_state(R, 1, {"handled_comments": [3], "collected": "2026-12-04T10:00:00Z"})
+        self.assertEqual(db.fix_state(R, 1), {"handled_comments": [3], "collected": "2026-12-04T10:00:00Z"})
 
     def test_upgrade_from_version_four_adds_scopes(self):
         os.makedirs(os.path.dirname(self.path))
@@ -108,7 +118,7 @@ class Connection(DbCase):
         self.sql("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         self.sql("INSERT INTO meta VALUES ('imported_at', 'x')")
         self.assertEqual(db.meta_get("imported_at"), "x")
-        self.assertEqual(self.sql("PRAGMA user_version"), [(6,)])
+        self.assertEqual(self.sql("PRAGMA user_version"), [(7,)])
         self.assertEqual(db.review(R, 1), {})
         db.close()
         self.assertEqual(db.meta_get("imported_at"), "x")
@@ -192,7 +202,8 @@ class Rows(DbCase):
         self.assertEqual(db.fix(R, 7), entry | {"key": None, "gate": {"name": "Karma"}})
 
     def test_fix_state_roundtrip_keeps_only_saved_keys(self):
-        state = {"session": "01a1", "handled_reviews": [5575901991], "handled_jobs": [], "deferred": {"T1": 2},
+        state = {"session": "01a1", "collected": "2026-12-04T10:00:00Z", "handled_reviews": [5575901991],
+                 "handled_comments": [3622], "handled_jobs": [], "deferred": {"T1": 2},
                  "ci_tries": {"build": [1, 2]}, "reruns": [{"head": SHA}],
                  "red": {"head": SHA, "paths": ["a.cljs"], "result": {"summary": "x"}}}
         db.put_fix_state(R, 7, state)
