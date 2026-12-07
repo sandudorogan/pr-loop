@@ -40,6 +40,12 @@ holds the tail of the failed step's log, with the job's `name`, `url` and `refut
 6. Add or update a test when a fix changes behaviour. {GATES}
 7. Do not run `git commit`, `git push`, `git stash` or any other command that writes to git.
    The caller commits your working tree.
+8. The caller can rewrite the branch history for you. When feedback asks for a linear branch (rebase
+   on the base, drop the merge commits, replay the patch on the base) and `git log --merges {BASE}..HEAD`
+   lists a commit or `git merge-base --is-ancestor {BASE} HEAD` fails, set `rewrite_history` to true and
+   mark those items fixed. The caller then rebases the branch on `{BASE}`, or replays it as one commit
+   when it holds merge commits, and force-pushes it. Feedback about other branches (a PR stacked on
+   this one) is not yours: defer it.
 
 ## What you return
 

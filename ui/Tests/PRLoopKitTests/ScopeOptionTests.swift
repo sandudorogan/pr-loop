@@ -19,7 +19,7 @@ import Testing
     func detail() async throws {
         let details = try await options().map(\.detail)
         #expect(details[0] == "defaults")
-        #expect(details[1] == "review · fix · 1 override")
+        #expect(details[1] == "review · fix · 2 overrides")
         #expect(details[2] == "fix only · 1 override")
         #expect(details[3] == "review · fix · no overrides")
     }
@@ -36,7 +36,7 @@ import Testing
     func error() async throws {
         let option = try await options(["status": "error", "error": "not a checkout of iprally/iprally"])[1]
         #expect(option.isEnabled)
-        #expect(option.detail == "checkout error · 1 override")
+        #expect(option.detail == "checkout error · 2 overrides")
         #expect(option.problem == "not a checkout of iprally/iprally")
     }
 }

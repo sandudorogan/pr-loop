@@ -155,6 +155,18 @@ touched, a failure that came with the Dec 3 base. Today's base runs that suite g
 parked for a day. A human still owns a failure that the PR itself causes. The retry costs at most one CI run every
 6 hours.
 
+**D45. The fix lane keeps a branch linear on request, and iprally's always** (2026-12-07). Codex still never
+writes git (D21). It sets `rewrite_history` when feedback asks for a linear branch, and `pr_fix.py` then
+`linearize()`s it: a branch without merge commits is rebased on the base; one with them, or whose rebase
+conflicts, takes the base in one merge (Codex resolves it) and becomes one commit of the whole patch on the base.
+`fix.base_update` (`merge` default, `rebase` in iprally's built-in override) picks how a conflict or a `ci-stuck`
+retry brings the base in. Every push carries `--force-with-lease=<branch>:<head the pass started on>`, so only a
+linearized branch replaces the head, and a branch that moved refuses the push. *Why:* iprally's stacking rule
+(`docs/tech/github.md`) forbids merge commits in stack branches. On iprally#18247 a colleague asked four times to
+replay the patch on `main`. Codex found no file to change and answered `no-changes`, while the lane's own base
+merges added the third and fourth merge commit. Replaying old commits brings back old conflicts, so a branch
+with merges becomes one commit; iprally squash-merges to `main` anyway.
+
 **D37. `no-auto-fix` still merges a conflicting base** (2026-11-13). On a labeled PR of mine that conflicts with
 its base, the fix lane runs `pr_fix.py run --merge-only`: it merges the base (Codex resolves the markers), pushes,
 and hands Codex no feedback and no red CI. A project whose `fix.enabled` is false still merges nothing. A fix

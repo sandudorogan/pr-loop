@@ -44,9 +44,9 @@ One process serves every project. Clients (the CLI, the app) read and change its
   that is assigned to me or that I reviewed, plus the keys of `projects` in the config. A project is worked only with a
   checkout: a main checkout under `detect.roots/*/` whose git remote is the repo, or `projects[repo].root`. Without one it
   is listed `no-checkout`, and its PRs are `skipped` rows. The daemon logs `projects: …` when the list changes.
-- **New projects take the defaults:** both lanes on. Built-in overrides: `iprally/gitops` has review off, `iprally/iprally` has its fixer gates.
+- **New projects take the defaults:** both lanes on. Built-in overrides: `iprally/gitops` has review off, `iprally/iprally` has its fixer gates and `fix.base_update: "rebase"`.
 - **Review lane:** my PRs, PRs that request my review, PRs assigned to me, PRs I reviewed before, in every active project.
-- **Fix lane:** my PRs only. Input = unresolved threads, review bodies on the head, colleagues' reviews (an approval with comments too) and PR comments after the head commit or the last pass's collect, failed Actions jobs, base conflict. A `ci-stuck` PR merges a newer base every 6 h for a fresh run (D44). `no-auto-fix` leaves only the conflict: a merge-only pass.
+- **Fix lane:** my PRs only. Input = unresolved threads, review bodies on the head, colleagues' reviews (an approval with comments too) and PR comments after the head commit or the last pass's collect, failed Actions jobs, base conflict. A `ci-stuck` PR merges a newer base every 6 h for a fresh run (D44). `fix.base_update` "rebase" (iprally) brings the base in with `linearize()` instead of a merge, and feedback asking for a linear branch makes any project's pass do the same (D45). `no-auto-fix` leaves only the conflict: a merge-only pass.
 - **Scope lane** (PR Lens, D38): every PR on the to-do list. Pass 1 summarizes the diff blind to the PR text, pass 2
   judges it against the title and body: `focused` · `some-creep` · `sprawling`. Its own pool and held set, no per-PR
   lock, no `runs` row: it never blocks a review or a fix. Own diff unchanged on a new head = summary kept, no Codex.
@@ -246,7 +246,7 @@ Break one of these and something outside this file breaks quietly.
   The queue maps "every enabled reviewer stops" to `clean`.
 - **`feedback_key`.** `head:reviews:unresolved-threads:their-comments[:comments-N][:conflict][:ci-red-N[-running]]`.
   The fix lane runs when the key differs from the last recorded one. Any new kind of input must move the key.
-- **Codex never writes git.** It runs `workspace-write` with no network. `pr_fix.py` commits, pushes, replies, resolves.
+- **Codex never writes git.** It runs `workspace-write` with no network. `pr_fix.py` commits, pushes, replies, resolves. Codex asks for a history rewrite with `rewrite_history`; `pr_fix.py` does it and pushes `--force-with-lease` on the head the pass started on.
 - **No AI attribution.** `land()` strips `Co-Authored-By` and "Generated with Claude" lines from commit messages.
 - **CLI.** `review-queue --wait/--next/--pr/-l` stay as they are: the delegator skill and the `github` agent call them.
   `--pr` ends with `#N  <status>: <note>`.

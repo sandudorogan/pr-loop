@@ -8,7 +8,7 @@ struct FixerPane: View {
 
     private static let keys = [
         "fix.engine", "fix.model", "fix.effort", "fix.prompt", "fix.merge_prompt", "fix.test_retries", "fix.ci_tries",
-        "fix.ci_apps", "fix.max_errors", "fix.turn_timeout_s", "fix.pass_timeout_s", "fix.gates",
+        "fix.ci_apps", "fix.base_update", "fix.max_errors", "fix.turn_timeout_s", "fix.pass_timeout_s", "fix.gates",
     ]
 
     @Environment(QueueStore.self) private var queue
@@ -27,6 +27,7 @@ struct FixerPane: View {
                     prompt("Fix turn", "fix.prompt", choices, scope)
                     prompt("Base merge", "fix.merge_prompt", choices, scope)
                 }
+                baseUpdate(choices, scope)
                 GatesList(scope: scope, project: project)
                 limits(scope)
             }
@@ -64,6 +65,17 @@ struct FixerPane: View {
                 ForEach(choices.prompts, id: \.self) { Text(verbatim: $0).tag(Optional($0)) }
             }
             Button("View…") { viewed = name.wrappedValue.map(Viewed.init) }
+        }
+    }
+
+    private func baseUpdate(_ choices: Choices, _ scope: SettingsScope) -> some View {
+        Section("Branch") {
+            SettingRow(key: "fix.base_update", scope: scope) {
+                Picker("Bring the base in by", selection: settings.text("fix.base_update", in: scope)) {
+                    ForEach(choices.baseUpdates, id: \.self) { Text(verbatim: $0).tag(Optional($0)) }
+                }
+                .help("rebase keeps the branch free of merge commits and force-pushes it")
+            }
         }
     }
 

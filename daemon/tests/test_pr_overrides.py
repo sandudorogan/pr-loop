@@ -51,7 +51,7 @@ class Api(Writes):
     def test_get_without_an_override_shows_the_project_layer(self):
         status, body = self.call("GET", self.url())
         self.assertEqual((status, body["override"], body["rev"], body["created_at"]), (200, None, config.rev({}), None))
-        self.assertEqual(body["layers"], {"project": ["fix.gates"], "pr": []})
+        self.assertEqual(body["layers"], {"project": ["fix.base_update", "fix.gates"], "pr": []})
         self.assertEqual(body["effective"], config.effective(config.DEFAULTS, MONOREPO))
 
     def test_patch_stores_the_override_and_the_item_badge_follows(self):

@@ -22,7 +22,9 @@ Codex refutes gets a fresh run: the base merged in when it moved, else a rerun, 
 its run has not finished yet (GitHub refuses a rerun before). A rerun is a new job, so one still red
 comes back to Codex with the earlier refutations, CI_TRIES looks in a row at most; after that the job
 waits for a human. A conflict with the base is merged first, as its own commit, with Codex resolving
-the markers. Prints one JSON result whose `status` is pushed | refuted-only | no-changes |
+the markers; a project with `fix.base_update` "rebase" puts the branch on the base instead (linearize()),
+and so does any pass whose feedback asks for a linear history (Codex sets `rewrite_history`).
+Prints one JSON result whose `status` is pushed | refuted-only | no-changes |
 nothing-to-fix | ci-stuck | tests-red | limited. A tests-red pass leaves its work in the worktree;
 the next pass on the same head tests it again and carries on from there, and a new head discards it, as does
 a base that moved under a conflict: its merge is what the gates lack.
@@ -296,6 +298,31 @@ def merge(pr, wt, meta, session, scratch, conv):
             sh(["git", "merge", "--abort"], cwd=wt)
 
 
+def linearize(pr, wt, meta, session, scratch, conv):
+    """Puts the branch on the base tip with no merge commit. A branch without merge commits is rebased. One with
+    them, or whose rebase conflicts, takes the base in one merge (Codex resolves it) and becomes one commit of the
+    whole patch on the base: replaying the old commits brings back the old conflicts.
+    (session, False) when Codex is at its usage limit."""
+    base = f"origin/{meta['baseRefName']}"
+    sh(["git", "fetch", "-q", "origin", meta["baseRefName"]], cwd=wt)
+    if not sh(["git", "rev-list", "--merges", f"{base}..HEAD"], cwd=wt).strip():
+        if not subprocess.run(["git", "rebase", "-q", base], cwd=wt, capture_output=True,
+                              stdin=subprocess.DEVNULL).returncode:
+            return session, True
+        sh(["git", "rebase", "--abort"], cwd=wt)
+    session, merged = merge(pr, wt, meta, session, scratch, conv)
+    if merged:
+        sh(["git", "reset", "-q", "--soft", base], cwd=wt)
+        sh(["git", "commit", "-q", "-m", meta["title"], "-m", f"Replayed on {base} as one commit, without the "
+            "merge commits the branch had."], cwd=wt)
+    return session, merged
+
+
+def take_base(*args):
+    """Brings the base in the way the project wants it: `fix.base_update`."""
+    return (linearize if FIX["base_update"] == "rebase" else merge)(*args)
+
+
 def dirty(wt):
     return {line[3:].split(" -> ")[-1] for line in sh(["git", "status", "--porcelain", "-uall"], cwd=wt).splitlines()}
 
@@ -342,24 +369,31 @@ def saved(scratch, test):
 
 # ---------------------------------------------------------------- land
 
-def land(wt, branch, head, message, summary):
-    """Commits the fix and pushes it, with any commit an earlier pass made but failed to push.
-    A push that fails because the branch moved on origin drops those commits: they can never land
+def commit(wt, message, summary):
+    """Commits Codex's work, when it changed a file."""
+    if not changed(wt):
+        return
+    message = ATTRIBUTION.sub("", message).strip() or f"fix: address review feedback\n\n{summary}"
+    with tempfile.NamedTemporaryFile("w", suffix=".msg", delete=False) as fh:
+        fh.write(message + "\n")
+    try:
+        sh(["git", "add", "-A"], cwd=wt)
+        sh(["git", "commit", "-q", "-F", fh.name], cwd=wt)
+    finally:
+        os.unlink(fh.name)
+
+
+def land(wt, branch, head):
+    """Pushes the branch, with any commit an earlier pass made but failed to push. The lease names the head the
+    pass started on: a fast-forward pushes as always, a linearized branch replaces the head, a moved branch refuses
+    both. A push that fails because the branch moved on origin drops those commits: they can never land
     on the new head, and left in place they stop every later pass. None when the PR head stays as it was."""
-    if changed(wt):
-        message = ATTRIBUTION.sub("", message).strip() or f"fix: address review feedback\n\n{summary}"
-        with tempfile.NamedTemporaryFile("w", suffix=".msg", delete=False) as fh:
-            fh.write(message + "\n")
-        try:
-            sh(["git", "add", "-A"], cwd=wt)
-            sh(["git", "commit", "-q", "-F", fh.name], cwd=wt)
-        finally:
-            os.unlink(fh.name)
     sha = sh(["git", "rev-parse", "HEAD"], cwd=wt).strip()
     if sha == head:
         return None
     try:
-        sh(["git", "push", "-q", "origin", f"HEAD:refs/heads/{branch}"], cwd=wt)
+        sh(["git", "push", "-q", f"--force-with-lease=refs/heads/{branch}:{head}", "origin",
+            f"HEAD:refs/heads/{branch}"], cwd=wt)
     except SystemExit:
         if sh(["git", "ls-remote", "origin", f"refs/heads/{branch}"], cwd=wt).split()[:1] != [head]:
             sh(["git", "reset", "-q", "--hard", head], cwd=wt)
@@ -406,7 +440,7 @@ def rerun(jobs):
 def run(pr, merge_only=False):
     progress(pr, "collecting")
     meta = json.loads(sh(["gh", "pr", "view", str(pr), "--repo", REPO, "--json",
-                          "number,state,headRefName,headRefOid,baseRefName,mergeable"]))
+                          "number,title,state,headRefName,headRefOid,baseRefName,mergeable"]))
     if meta["state"] != "OPEN":
         return {"pr": pr, "status": meta["state"].lower()}
     if merge_only and meta["mergeable"] != "CONFLICTING":
@@ -439,20 +473,21 @@ def run(pr, merge_only=False):
     try:
         if conflict or catch_up:
             step("merging")
-            session, merged = merge(pr, wt, meta, state.get("session"), scratch, conv)
+            session, merged = take_base(pr, wt, meta, state.get("session"), scratch, conv)
             if not merged:
                 return {"pr": pr, "status": "limited", "worktree": wt, "session": session}
             state["session"] = session
             save(pr, state)
         if not items and not resume:
             step("pushing")
-            pushed = land(wt, meta["headRefName"], meta["headRefOid"], "", "")
+            pushed = land(wt, meta["headRefName"], meta["headRefOid"])
             if catch_up and not pushed:
                 return stuck_red
             fresh = f" for a fresh run of {', '.join(red_jobs)}" if catch_up else ""
+            took = "rebased on" if FIX["base_update"] == "rebase" else "merged"
             return {"pr": pr, "worktree": wt, "status": "pushed" if pushed else "no-changes", "pushed": pushed,
                     "merged": True, "fixed": 0, "refuted": 0, "deferred": 0,
-                    "summary": f"merged origin/{meta['baseRefName']}{fresh}" if pushed else "base already merged"}
+                    "summary": f"{took} origin/{meta['baseRefName']}{fresh}" if pushed else "base already in"}
         path = os.path.join(scratch, "feedback.json")
         json.dump([{k: v for k, v in i.items() if k not in ("top", "id", "count", "run")} for i in items], open(path, "w"), indent=2)
         prompt = fix_prompt(pr, meta, path, conv)
@@ -483,10 +518,16 @@ def run(pr, merge_only=False):
         if retry and not red and not changed(wt) and not conflict:
             before = sh(["git", "rev-parse", "HEAD"], cwd=wt).strip()
             step("merging")
-            session, ok = merge(pr, wt, meta, session, scratch, conv)
+            session, ok = take_base(pr, wt, meta, session, scratch, conv)
             if not ok:
                 return {"pr": pr, "status": "limited", "worktree": wt, "session": session}
             caught_up = sh(["git", "rev-parse", "HEAD"], cwd=wt).strip() != before
+        if result.get("rewrite_history") and not red:
+            commit(wt, result["commit_message"], result["summary"])
+            step("merging")
+            session, ok = linearize(pr, wt, meta, session, scratch, conv)
+            if not ok:
+                return {"pr": pr, "status": "limited", "worktree": wt, "session": session}
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     report = {"pr": pr, "worktree": wt, "session": session, "summary": result["summary"], "merged": conflict or caught_up,
@@ -498,11 +539,12 @@ def run(pr, merge_only=False):
                 "failing": [t["ns"] for t in red]}
     state.pop("red", None)
     step("pushing")
-    pushed = land(wt, meta["headRefName"], meta["headRefOid"], result["commit_message"], result["summary"])
+    commit(wt, result["commit_message"], result["summary"])
+    pushed = land(wt, meta["headRefName"], meta["headRefOid"])
     base = f"origin/{meta['baseRefName']}"
     respond(pr, items, result["items"], {
         job["ref"]: f"Red after {CI_TRIES} looks, leaving it to a human." if job not in retry
-        else f"Merged {base} for a fresh run." if caught_up else "" if pushed else "Rerunning it."
+        else f"Brought {base} in for a fresh run." if caught_up else "" if pushed else "Rerunning it."
         for job, _ in refuted})
     state["ci_tries"], state["collected"] = tries, collected
     state["handled_reviews"] = state.get("handled_reviews", []) + [i["id"] for i in items if i["kind"] == "review"]

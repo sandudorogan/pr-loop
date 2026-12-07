@@ -49,7 +49,7 @@ import Testing
     @Test("config reads GET /v1/config")
     func config() async throws {
         let transport = try FakeTransport(fixture: "config.json")
-        #expect(try await DaemonClient(transport: transport).config().rev == "e77ada8545f4")
+        #expect(try await DaemonClient(transport: transport).config().rev == "71ecebe5f76d")
         #expect(await transport.last == HTTPRequest(.get, "/v1/config"))
     }
 

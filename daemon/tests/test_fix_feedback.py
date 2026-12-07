@@ -233,7 +233,8 @@ class Worktree(unittest.TestCase):
         self.git("push", "-q", "origin", "g:f")
         Path(self.wt, "fix").write_text("fix")
         with self.assertRaises(SystemExit):
-            fix.land(self.wt, "f", self.head, "fix: x", "")
+            fix.commit(self.wt, "fix: x", "")
+            fix.land(self.wt, "f", self.head)
         self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.wt), self.head)
         self.worktree({}, False, moved)
         self.assertEqual(self.git("rev-parse", "HEAD", cwd=self.wt), moved)
@@ -244,7 +245,8 @@ class Worktree(unittest.TestCase):
         hook.chmod(0o755)
         Path(self.wt, "fix").write_text("fix")
         with self.assertRaises(SystemExit):
-            fix.land(self.wt, "f", self.head, "fix: x", "")
+            fix.commit(self.wt, "fix: x", "")
+            fix.land(self.wt, "f", self.head)
         self.assertNotEqual(self.git("rev-parse", "HEAD", cwd=self.wt), self.head)
 
     def test_the_base_tip_follows_a_push_to_the_base(self):
@@ -268,6 +270,67 @@ class Worktree(unittest.TestCase):
         self.assertEqual(Path(self.wt, "feature").read_text(), "red work")
         self.worktree(red, False)
         self.assertEqual(Path(self.wt, "feature").read_text(), "f")
+
+    def move_main(self, name="other", text="main moved"):
+        self.git("checkout", "-q", "main")
+        self.commit(name, text)
+        self.git("push", "-q", "origin", "main")
+
+    def linearize(self):
+        meta = {"baseRefName": "main", "title": "Add the feature"}
+        with patch.object(fix, "merge_prompt", return_value="p"), \
+                patch.object(fix, "codex", side_effect=self.resolve) as codex:
+            out = fix.linearize(7, self.wt, meta, "s", self.dir.name, None)
+        self.assertEqual(out, ("s", True))
+        return codex
+
+    def resolve(self, wt, prompt, session, scratch):
+        Path(wt, "feature").write_text("both")
+        return session, {}
+
+    def branch(self):
+        """Subjects on the branch from the base, oldest first, and its merge commits."""
+        log = self.git("log", "--reverse", "--format=%s", "origin/main..HEAD", cwd=self.wt).splitlines()
+        return log, self.git("rev-list", "--merges", "origin/main..HEAD", cwd=self.wt)
+
+    def test_a_branch_without_merges_is_rebased_and_keeps_its_commits(self):
+        self.move_main()
+        self.commit("second", "s", cwd=self.wt)
+        codex = self.linearize()
+        codex.assert_not_called()
+        self.assertEqual(self.branch(), (["feature", "second"], ""))
+        self.assertEqual(Path(self.wt, "other").read_text(), "main moved")
+
+    def test_a_branch_with_merge_commits_is_replayed_as_one_commit(self):
+        self.move_main()
+        self.git("merge", "-q", "--no-edit", "origin/main", cwd=self.wt)
+        self.move_main("third", "main moved again")
+        self.linearize()
+        self.assertEqual(self.branch(), (["Add the feature"], ""))
+        self.assertEqual(self.git("diff", "--name-only", "origin/main", cwd=self.wt), "feature")
+
+    def test_a_rebase_that_conflicts_is_merged_once_and_replayed(self):
+        self.move_main("feature", "main")
+        codex = self.linearize()
+        codex.assert_called_once()
+        self.assertEqual(self.branch(), (["Add the feature"], ""))
+        self.assertEqual(Path(self.wt, "feature").read_text(), "both")
+
+    def test_a_linearized_branch_replaces_the_head_it_started_on(self):
+        self.move_main()
+        self.linearize()
+        pushed = fix.land(self.wt, "f", self.head)
+        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/f").split()[0], pushed)
+
+    def test_the_lease_refuses_a_branch_that_moved_meanwhile(self):
+        self.move_main()
+        self.linearize()
+        self.git("checkout", "-q", "-b", "g", self.head)
+        moved = self.commit("other", "pushed meanwhile")
+        self.git("push", "-q", "origin", "g:f")
+        with self.assertRaises(SystemExit):
+            fix.land(self.wt, "f", self.head)
+        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/f").split()[0], moved)
 
 
 class Headline(unittest.TestCase):
@@ -293,7 +356,7 @@ class MergeOnly(unittest.TestCase):
                 patch.object(fix, "load", return_value={"red": {"head": "h", "paths": ["x"]}}), \
                 patch.object(fix, "save"), patch.object(fix, "checks", return_value=[]), \
                 patch.object(fix, "feedback") as feedback, patch.object(fix, "worktree", return_value="/wt") as wt, \
-                patch.object(fix, "project_conventions"), patch.object(fix, "merge", return_value=("s", True)), \
+                patch.object(fix, "project_conventions"), patch.object(fix, "take_base", return_value=("s", True)), \
                 patch.object(fix, "land", return_value="p") as land, patch.object(fix, "progress") as progress:
             out = fix.run(1, merge_only=True)
         feedback.assert_not_called()
@@ -304,7 +367,7 @@ class MergeOnly(unittest.TestCase):
         out, wt, land = self.run_pass("CONFLICTING")
         self.assertEqual((out["status"], out["pushed"], out["fixed"]), ("pushed", "p", 0))
         wt.assert_called_once_with(unittest.mock.ANY, {}, False)
-        land.assert_called_once_with("/wt", "b", "h", "", "")
+        land.assert_called_once_with("/wt", "b", "h")
         self.assertEqual(self.steps, ["collecting", "merging", "pushing"])
 
     def test_no_conflict_left_is_nothing_to_fix(self):
@@ -324,7 +387,7 @@ class StuckRetry(unittest.TestCase):
                 patch.object(fix, "save"), patch.object(fix, "checks", return_value=[check_run("build")]), \
                 patch.object(fix, "feedback", return_value=[]), patch.object(fix, "gh", return_value={
                     "commit": {"committer": {"date": at}}}), patch.object(fix, "worktree", return_value="/wt"), \
-                patch.object(fix, "project_conventions"), patch.object(fix, "merge", return_value=("s", True)) as merge, \
+                patch.object(fix, "project_conventions"), patch.object(fix, "take_base", return_value=("s", True)) as merge, \
                 patch.object(fix, "land", return_value=pushed), patch.object(fix, "progress"):
             return fix.run(1), merge
 
@@ -333,14 +396,52 @@ class StuckRetry(unittest.TestCase):
         self.assertEqual(out["status"], "ci-stuck")
         merge.assert_not_called()
 
-    def test_an_aged_head_merges_the_base_for_a_fresh_run(self):
+    def test_an_aged_head_takes_the_base_in_for_a_fresh_run(self):
         out, merge = self.run_pass(7)
-        self.assertEqual((out["status"], out["summary"]), ("pushed", "merged origin/main for a fresh run of build"))
+        self.assertEqual((out["status"], out["summary"]), ("pushed", "rebased on origin/main for a fresh run of build"))
         merge.assert_called_once()
 
     def test_an_aged_head_already_on_the_base_stays_stuck(self):
         out, _ = self.run_pass(7, pushed=None)
         self.assertEqual(out["status"], "ci-stuck")
+
+
+class RewriteHistory(unittest.TestCase):
+    """A colleague's comment asks for a linear branch; Codex sets `rewrite_history` or not."""
+
+    def run_pass(self, rewrite):
+        meta = '{"state": "OPEN", "headRefName": "b", "headRefOid": "h", "baseRefName": "main", "mergeable": "MERGEABLE"}'
+        item = {"ref": "comment:1", "kind": "comment", "author": "aino", "body": "rebase it", "url": "u", "id": 1}
+        result = {"commit_message": "", "summary": "s", "rewrite_history": rewrite,
+                  "items": [{"ref": "comment:1", "disposition": "fixed", "reply": ""}]}
+        calls = unittest.mock.Mock()
+        with patch.object(fix, "sh", return_value=meta), patch.object(fix, "base_tip", return_value="t"), \
+                patch.object(fix, "load", return_value={}), patch.object(fix, "save"), \
+                patch.object(fix, "checks", return_value=[]), patch.object(fix, "feedback", return_value=[item]), \
+                patch.object(fix, "worktree", return_value="/wt"), patch.object(fix, "project_conventions"), \
+                patch.object(fix, "fix_prompt"), patch.object(fix, "codex", return_value=("s", result)), \
+                patch.object(fix.gates, "run", return_value=[]), patch.object(fix, "changed", return_value=[]), \
+                patch.object(fix, "commit", calls.commit), patch.object(fix, "respond"), patch.object(fix, "progress"), \
+                patch.object(fix, "linearize", calls.linearize), patch.object(fix, "land", calls.land):
+            calls.linearize.return_value, calls.land.return_value = ("s", True), "p"
+            return fix.run(1), [c[0] for c in calls.mock_calls]
+
+    def test_a_requested_rewrite_commits_then_linearizes_then_pushes(self):
+        out, calls = self.run_pass(True)
+        self.assertEqual((out["status"], out["fixed"]), ("pushed", 1))
+        self.assertEqual(calls, ["commit", "linearize", "commit", "land"])
+
+    def test_no_request_leaves_the_history_alone(self):
+        _, calls = self.run_pass(False)
+        self.assertEqual(calls, ["commit", "land"])
+
+
+class TakeBase(unittest.TestCase):
+    def test_the_project_setting_picks_merge_or_rebase(self):
+        with patch.object(fix, "merge", return_value="merged"), patch.object(fix, "linearize", return_value="linear"):
+            for mode, out in (("merge", "merged"), ("rebase", "linear")):
+                with patch.dict(fix.FIX, base_update=mode):
+                    self.assertEqual(fix.take_base(1), out)
 
 
 if __name__ == "__main__":

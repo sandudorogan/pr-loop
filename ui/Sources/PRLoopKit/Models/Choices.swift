@@ -5,6 +5,7 @@ public struct Choices: Codable, Hashable, Sendable {
     public let claudeEfforts: [String]
     public let codexEfforts: [String]
     public let claudeModels: [String]
+    public let baseUpdates: [String]
     @Nullable public var codexDefault: CodexDefault?
     public let codexModels: [CodexModel]
     public let prompts: [String]
@@ -16,6 +17,7 @@ public struct Choices: Codable, Hashable, Sendable {
         case claudeEfforts = "claude_efforts"
         case codexEfforts = "codex_efforts"
         case claudeModels = "claude_models"
+        case baseUpdates = "base_updates"
         case codexDefault = "codex_default"
         case codexModels = "codex_models"
     }

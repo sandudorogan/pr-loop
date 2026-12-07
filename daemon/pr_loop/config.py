@@ -14,6 +14,7 @@ ENGINES, FIX_ENGINES, GATE_KINDS = ["claude", "codex"], ["codex"], ["format", "t
 CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 CODEX_EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra"]
 CLAUDE_MODELS = ["opus", "sonnet", "haiku"]
+BASE_UPDATES = ["merge", "rebase"]
 PROMPTS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "review", "prompts")
 CODEX_HOME = os.path.expanduser("~/.codex")
 STUCK_RETRY_S = 6 * 3600
@@ -24,7 +25,7 @@ DEFAULTS = json.loads(r'''
   "detect": {"roots": ["~/workdir"]},
   "lanes": {"separate": false},
   "projects": {
-    "iprally/iprally": {"fix": {"gates": [
+    "iprally/iprally": {"fix": {"base_update": "rebase", "gates": [
       {"name": "cljfmt", "kind": "format", "when": ["*.clj", "*.cljs", "*.cljc", "*.edn"], "requires": "cljfmt",
        "run": "cljfmt fix {files}"},
       {"name": "Karma", "kind": "test", "when": ["ui/src/cljs/*.cljs", "ui/test/*_test.cljs"], "cwd": "ui",
@@ -75,6 +76,7 @@ DEFAULTS = json.loads(r'''
     "test_retries": 2,
     "ci_tries": 3,
     "ci_apps": ["github-actions"],
+    "base_update": "merge",
     "gates": []
   },
   "scope": {"enabled": true, "workers": 2, "model": null, "effort": "medium", "timeout_s": 900},
@@ -192,7 +194,8 @@ FIX = Obj({
     "enabled": BOOL, "workers": integer(1, 8), "engine": one_of(FIX_ENGINES), "model": NULL_TEXT,
     "effort": one_of(CODEX_EFFORTS, null=True), "prompt": PROMPT, "merge_prompt": PROMPT,
     "turn_timeout_s": integer(60, 14400), "pass_timeout_s": integer(600, 86400), "max_errors": integer(1, 10),
-    "test_retries": integer(0, 5), "ci_tries": integer(1, 10), "ci_apps": Arr(TEXT), "gates": Arr(GATE, 0, 10),
+    "test_retries": integer(0, 5), "ci_tries": integer(1, 10), "ci_apps": Arr(TEXT),
+    "base_update": one_of(BASE_UPDATES), "gates": Arr(GATE, 0, 10),
 })
 
 
@@ -393,7 +396,7 @@ def choices(codex_home=None):
     top = toml_top_level(os.path.join(home, "config.toml"), "model", "model_reasoning_effort")
     return {
         "engines": ENGINES, "fix_engines": FIX_ENGINES, "gate_kinds": GATE_KINDS,
-        "claude_efforts": CLAUDE_EFFORTS, "codex_efforts": CODEX_EFFORTS, "claude_models": CLAUDE_MODELS,
+        "claude_efforts": CLAUDE_EFFORTS, "codex_efforts": CODEX_EFFORTS, "claude_models": CLAUDE_MODELS, "base_updates": BASE_UPDATES,
         "codex_default": {"model": top["model"], "effort": top.get("model_reasoning_effort")} if "model" in top else None,
         "codex_models": models, "prompts": prompts(),
     }

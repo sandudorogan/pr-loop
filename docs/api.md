@@ -465,6 +465,7 @@ catch-up, a UI checks `GET /v1/queue`: post it only when that `key` is still `gr
     "claude_efforts": ["low", "medium", "high", "xhigh", "max"],
     "codex_efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
     "claude_models": ["opus", "sonnet", "haiku"],
+    "base_updates": ["merge", "rebase"],
     "codex_default": {"model": "gpt-6.1-sol", "effort": "high"},
     "codex_models": [
       {"model": "gpt-6-astra", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "default_effort": "medium"},
@@ -487,6 +488,7 @@ catch-up, a UI checks `GET /v1/queue`: post it only when that `key` is still `gr
 | `choices.claude_efforts` | [string] | `claude --help` of Claude Code 2.1.310: `low, medium, high, xhigh, max` |
 | `choices.codex_efforts` | [string] | the levels codex-cli 0.164.0's model catalog offers. Its parser also takes `none` and `minimal`, but no listed model supports them, so they are left out. Validation accepts only this list |
 | `choices.claude_models` | [string] | suggestions; any non-empty string is valid |
+| `choices.base_updates` | [string] | the values of `fix.base_update` |
 | `choices.codex_models` | [`{model, efforts, default_effort}`] | read per request from `~/.codex/models_cache.json` (`slug`, `supported_reasoning_levels`, `default_reasoning_level`); `[]` when the file is missing or unreadable. Suggestions only. Today the cache lists `gpt-6-astra`, `gpt-reserve`, `gpt-5.6-{sol,terra,luna}` and `codex-auto-review`, not the configured `gpt-6.1-sol`. |
 | `choices.codex_default` | `{model, effort}` \| null | what a `null` model/effort means: the top-level `model` and `model_reasoning_effort` lines of `~/.codex/config.toml` (today `gpt-6.1-sol`, `high`), read with a line match, so `tomllib` is not needed; null when unreadable. The app shows it as "Codex default (gpt-6.1-sol, high)". The app narrows the effort picker to `efforts` when the chosen model is listed. The daemon does not validate a model/effort pair: codex rejects a bad pair at run time, and the reviewer ends `failed` |
 
@@ -775,6 +777,7 @@ it merges. `todo` moves the PR back: it drops the mark, or stores "not done" whe
     "test_retries": 2,
     "ci_tries": 3,
     "ci_apps": ["github-actions"],
+    "base_update": "merge",
     "gates": []
   },
   "refresh": {"interval_s": 300, "idle_s": 60}
@@ -787,8 +790,8 @@ The top-level `review` and `fix` objects are the defaults for every project ("Al
 defaults and the override (objects merge, arrays such as `reviewers` and `trivial` replace whole). `detect`, `lanes`,
 `refresh` and `version` are global only.
 
-With these defaults, iprally gets review and fix plus its own fixer gates (its built-in override holds only
-`fix.gates`), gitops gets fix only (its built-in override turns review off), and both share one review queue (`review.workers` = 3) and one fix queue (`fix.workers` = 3): today's
+With these defaults, iprally gets review and fix plus its own fixer gates (its built-in override holds
+`fix.gates` and `fix.base_update: "rebase"`), gitops gets fix only (its built-in override turns review off), and both share one review queue (`review.workers` = 3) and one fix queue (`fix.workers` = 3): today's
 behaviour. A newly detected project gets the defaults like any other: both lanes on. Nothing special-cases a
 new project. It has its own values only where the owner overrides them in Settings.
 
@@ -831,6 +834,7 @@ by mtime (§4.5).
 | `fix.test_retries` | int 0–5 | `TEST_RETRIES = 2` | Codex retries after a red test gate |
 | `fix.ci_apps` | [string] | `checks()` keeps `github-actions` only | GitHub App slugs whose check runs count as CI |
 | `fix.ci_tries` | int 1–10 | `CI_TRIES = 3` | refuted looks at one red job before `ci-stuck` |
+| `fix.base_update` | `merge` \| `rebase` | `merge`; iprally's built-in override `rebase` | how a conflict or a `ci-stuck` retry brings the base in. `rebase` = `linearize()`: rebase, or one commit of the patch when the branch has merge commits, then a force-push with lease (D45) |
 | `fix.gates` | [gate] ≤ 10 | `gate()`, `karma()`, `namespaces()`, `NODE` in `pr_fix.py` | the fixer's local checks, in order (§4.9). Default `[]`; iprally's built-in override reproduces today's cljfmt + Karma |
 | `scope.enabled` | bool | PR Lens | the scope lane (D38) on every PR of the to-do list |
 | `scope.workers` | int 1–8 | PR Lens `workers = 2` | scope pool size; one shared pool in either `lanes.separate` mode |

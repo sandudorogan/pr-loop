@@ -34,4 +34,5 @@ JSON that matches this schema:
 
 - `commit_message`: empty. The caller keeps git's merge message.
 - `items`: empty.
+- `rewrite_history`: false.
 - `summary`: one sentence per file: how you resolved it.

@@ -56,6 +56,7 @@ class Defaults(unittest.TestCase):
         iprally = c.effective(c.DEFAULTS, "iprally/iprally")
         self.assertEqual([g["name"] for g in iprally["fix"]["gates"]], ["cljfmt", "Karma"])
         self.assertTrue(iprally["review"]["enabled"])
+        self.assertEqual([iprally["fix"]["base_update"], gitops["fix"]["base_update"]], ["rebase", "merge"])
         self.assertEqual(c.effective(c.DEFAULTS, "acme/new")["fix"]["gates"], [])
         self.assertTrue(c.effective(c.DEFAULTS, "acme/new")["review"]["enabled"])
 
@@ -144,6 +145,7 @@ class Validate(unittest.TestCase):
             "fix.test_retries": {"fix": {"test_retries": 6}},
             "fix.ci_tries": {"fix": {"ci_tries": 11}},
             "fix.ci_apps": {"fix": {"ci_apps": "github-actions"}},
+            "fix.base_update": {"fix": {"base_update": "squash"}},
             "fix.gates": {"fix": {"gates": [bad_gate()["fix"]["gates"][0]] * 11}},
             "fix.gates[0].kind": bad_gate(kind="lint"),
             "fix.gates[0].targets.keep": bad_gate(targets={"keep": "("}),

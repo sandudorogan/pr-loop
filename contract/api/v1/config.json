@@ -1,11 +1,12 @@
 {
-  "rev": "e77ada8545f4", "path": "/Users/sandu.dorogan/.config/pr-loop/config.json",
+  "rev": "71ecebe5f76d", "path": "/Users/sandu.dorogan/.config/pr-loop/config.json",
   "real_path": "/Users/sandu.dorogan/.local/share/chezmoi/.pr-loop/config.json", "source": "file", "error": null,
   "config": {
     "version": 1, "detect": {"roots": ["~/workdir"]}, "lanes": {"separate": false},
     "projects": {
       "iprally/iprally": {
         "fix": {
+          "base_update": "rebase",
           "gates": [
             {
               "name": "cljfmt", "kind": "format", "when": ["*.clj", "*.cljs", "*.cljc", "*.edn"], "requires": "cljfmt",
@@ -56,7 +57,7 @@
     "fix": {
       "enabled": true, "workers": 3, "engine": "codex", "model": null, "effort": null, "prompt": "fix.md",
       "merge_prompt": "merge.md", "turn_timeout_s": 2700, "pass_timeout_s": 14400, "max_errors": 3, "test_retries": 2,
-      "ci_tries": 3, "ci_apps": ["github-actions"], "gates": []
+      "ci_tries": 3, "ci_apps": ["github-actions"], "base_update": "merge", "gates": []
     },
     "scope": {"enabled": true, "workers": 2, "model": null, "effort": "medium", "timeout_s": 900},
     "refresh": {"interval_s": 300, "idle_s": 60}
@@ -66,6 +67,7 @@
     "projects": {
       "iprally/iprally": {
         "fix": {
+          "base_update": "rebase",
           "gates": [
             {
               "name": "cljfmt", "kind": "format", "when": ["*.clj", "*.cljs", "*.cljc", "*.edn"], "requires": "cljfmt",
@@ -116,7 +118,7 @@
     "fix": {
       "enabled": true, "workers": 3, "engine": "codex", "model": null, "effort": null, "prompt": "fix.md",
       "merge_prompt": "merge.md", "turn_timeout_s": 2700, "pass_timeout_s": 14400, "max_errors": 3, "test_retries": 2,
-      "ci_tries": 3, "ci_apps": ["github-actions"], "gates": []
+      "ci_tries": 3, "ci_apps": ["github-actions"], "base_update": "merge", "gates": []
     },
     "scope": {"enabled": true, "workers": 2, "model": null, "effort": "medium", "timeout_s": 900},
     "refresh": {"interval_s": 300, "idle_s": 60}
@@ -149,7 +151,7 @@
       "fix": {
         "enabled": true, "workers": 3, "engine": "codex", "model": null, "effort": null, "prompt": "fix.md",
         "merge_prompt": "merge.md", "turn_timeout_s": 2700, "pass_timeout_s": 14400, "max_errors": 3, "test_retries": 2,
-        "ci_tries": 3, "ci_apps": ["github-actions"],
+        "ci_tries": 3, "ci_apps": ["github-actions"], "base_update": "rebase",
         "gates": [
           {
             "name": "cljfmt", "kind": "format", "when": ["*.clj", "*.cljs", "*.cljc", "*.edn"], "requires": "cljfmt",
@@ -200,7 +202,7 @@
       "fix": {
         "enabled": true, "workers": 3, "engine": "codex", "model": null, "effort": null, "prompt": "fix.md",
         "merge_prompt": "merge.md", "turn_timeout_s": 2700, "pass_timeout_s": 14400, "max_errors": 3, "test_retries": 2,
-        "ci_tries": 3, "ci_apps": ["github-actions"], "gates": []
+        "ci_tries": 3, "ci_apps": ["github-actions"], "base_update": "merge", "gates": []
       }
     },
     "sandudorogan/dataspex": {
@@ -230,7 +232,7 @@
       "fix": {
         "enabled": true, "workers": 3, "engine": "codex", "model": null, "effort": null, "prompt": "fix.md",
         "merge_prompt": "merge.md", "turn_timeout_s": 2700, "pass_timeout_s": 14400, "max_errors": 3, "test_retries": 2,
-        "ci_tries": 3, "ci_apps": ["github-actions"], "gates": []
+        "ci_tries": 3, "ci_apps": ["github-actions"], "base_update": "merge", "gates": []
       }
     },
     "clojure/clojurescript-site": {
@@ -260,7 +262,7 @@
       "fix": {
         "enabled": true, "workers": 3, "engine": "codex", "model": null, "effort": null, "prompt": "fix.md",
         "merge_prompt": "merge.md", "turn_timeout_s": 2700, "pass_timeout_s": 14400, "max_errors": 3, "test_retries": 2,
-        "ci_tries": 3, "ci_apps": ["github-actions"], "gates": []
+        "ci_tries": 3, "ci_apps": ["github-actions"], "base_update": "merge", "gates": []
       }
     }
   },
@@ -268,6 +270,7 @@
     "engines": ["claude", "codex"], "fix_engines": ["codex"], "gate_kinds": ["format", "test"],
     "claude_efforts": ["low", "medium", "high", "xhigh", "max"],
     "codex_efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "claude_models": ["opus", "sonnet", "haiku"],
+    "base_updates": ["merge", "rebase"],
     "codex_default": {"model": "gpt-6.1-sol", "effort": "high"},
     "codex_models": [
       {"model": "gpt-6-astra", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "default_effort": "medium"},

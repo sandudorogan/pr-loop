@@ -1,8 +1,12 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["commit_message", "summary", "items"],
+  "required": ["commit_message", "summary", "rewrite_history", "items"],
   "properties": {
+    "rewrite_history": {
+      "type": "boolean",
+      "description": "true when feedback asks for a linear branch (a rebase, no merge commits, the patch replayed on the base) and the branch is not one yet. The caller then rewrites and force-pushes it."
+    },
     "commit_message": {
       "type": "string",
       "description": "Subject line, blank line, body. Empty when you changed no file."

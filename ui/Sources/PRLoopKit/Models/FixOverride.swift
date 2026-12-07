@@ -12,6 +12,7 @@ public struct FixOverride: Codable, Hashable, Sendable {
     public var testRetries: Int?
     public var ciTries: Int?
     public var ciApps: [String]?
+    public var baseUpdate: String?
     public var gates: [GateConfig]?
 
     enum CodingKeys: String, CodingKey {
@@ -24,5 +25,6 @@ public struct FixOverride: Codable, Hashable, Sendable {
         case testRetries = "test_retries"
         case ciTries = "ci_tries"
         case ciApps = "ci_apps"
+        case baseUpdate = "base_update"
     }
 }

@@ -31,6 +31,7 @@
   },
   "layers": {
     "project": [
+      "fix.base_update",
       "fix.gates"
     ],
     "pr": [
@@ -95,6 +96,7 @@
       "ci_apps": [
         "github-actions"
       ],
+      "base_update": "rebase",
       "gates": [
         {
           "name": "cljfmt",
