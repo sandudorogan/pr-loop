@@ -46,7 +46,7 @@ One process serves every project. Clients (the CLI, the app) read and change its
   is listed `no-checkout`, and its PRs are `skipped` rows. The daemon logs `projects: …` when the list changes.
 - **New projects take the defaults:** both lanes on. Built-in overrides: `iprally/gitops` has review off, `iprally/iprally` has its fixer gates and `fix.base_update: "rebase"`.
 - **Review lane:** my PRs, PRs that request my review, PRs assigned to me, PRs I reviewed before, in every active project.
-- **Fix lane:** my PRs only. Input = unresolved threads, review bodies on the head, colleagues' reviews (an approval with comments too) and PR comments after the head commit or the last pass's collect, failed Actions jobs, base conflict. A `ci-stuck` PR merges a newer base every 6 h for a fresh run (D44). `fix.base_update` "rebase" (iprally) brings the base in with `linearize()` instead of a merge, and feedback asking for a linear branch makes any project's pass do the same (D45). A stacked PR whose base was squash-merged (GitHub retargeted it) or rewritten brings in only its own commits, linearized in either mode (D46). `no-auto-fix` leaves only the conflict: a merge-only pass.
+- **Fix lane:** my PRs only. Input = unresolved threads, review bodies on the head, colleagues' reviews (an approval with comments too) and PR comments after the head commit or the last pass's collect, failed Actions jobs, base conflict. A `ci-stuck` PR merges a newer base every 6 h for a fresh run (D44). `fix.base_update` "rebase" (iprally) brings the base in with `linearize()` instead of a merge, and feedback asking for a linear branch makes any project's pass do the same (D45). A stacked PR whose base was squash-merged (GitHub retargeted it) or rewritten brings in only its own commits, linearized in either mode (D46). A conflicting PR in a GitHub stack first puts every open PR below it on its own base, bottom first, and pushes them (D47). `no-auto-fix` leaves only the conflict: a merge-only pass.
 - **Scope lane** (PR Lens, D38): every PR on the to-do list. Pass 1 summarizes the diff blind to the PR text, pass 2
   judges it against the title and body: `focused` · `some-creep` · `sprawling`. Its own pool and held set, no per-PR
   lock, no `runs` row: it never blocks a review or a fix. Own diff unchanged on a new head = summary kept, no Codex.
@@ -329,9 +329,9 @@ Clear a false clean: run the reviewer with `--force`, or delete its `clean_revie
   Re-run the command by hand and keep all of stderr.
 - **Codex and worktrees.** Codex obeys a global "always work in a worktree" rule. Every prompt that runs
   outside a worktree must say "work here, do not create a worktree or branch".
-- **Stale `mergeable`.** GitHub can keep a PR `CONFLICTING` after a push that made it a fast-forward of its base
-  (iprally#18257). The pass then finds the base in and reports `no-changes: base already in`; `git merge-tree
-  --write-tree origin/<base> origin/<head>` settles which side is right.
+- **Stacked PRs conflict with the trunk.** GitHub tests a PR in a GitHub stack (`PullRequest.stack`) against the
+  stack's trunk, not its base: iprally#18257 was `CONFLICTING` while its head was a fast-forward of its base. Check
+  with `git merge-tree --write-tree --name-only origin/main origin/<head>`. The fix pass restacks the PRs below (D47).
 - **Round ranges.** A round diffs `last-reviewed..head` only when that range is linear. A merge or rebase
   falls back to `origin/<base>...head`, or the reviewer blames other PRs' code.
 - **Stale generated packages.** iprally's Karma gate runs the root `npm install --no-save` first (D36), which also

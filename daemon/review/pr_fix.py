@@ -25,13 +25,15 @@ waits for a human. A conflict with the base is merged first, as its own commit, 
 the markers; a project with `fix.base_update` "rebase" puts the branch on the base instead (linearize()),
 and so does any pass whose feedback asks for a linear history (Codex sets `rewrite_history`), and any PR whose
 own commits start after a commit the base does not hold: a squash-merged or rewritten parent of a stack (fork()).
+A conflicting PR in a GitHub stack first puts the PRs below it on their bases, bottom first (restack()): GitHub
+tests it against the stack's trunk, not its base.
 Prints one JSON result whose `status` is pushed | refuted-only | no-changes |
 nothing-to-fix | ci-stuck | tests-red | limited. A tests-red pass leaves its work in the worktree;
 the next pass on the same head tests it again and carries on from there, and a new head discards it, as does
 a base that moved under a conflict: its merge is what the gates lack.
 Any other local change (a pass that died mid-way, even mid-merge) is stashed, never lost.
 """
-import argparse, calendar, contextlib, fcntl, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, calendar, contextlib, fcntl, itertools, json, os, re, shutil, subprocess, sys, tempfile, time
 
 DIR = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [DIR, os.path.dirname(DIR)]
@@ -75,6 +77,11 @@ MERGED_QUERY = """
 query($owner: String!, $name: String!, $branch: String!) {
   repository(owner: $owner, name: $name) {
     pullRequests(headRefName: $branch, states: MERGED, last: 1) { nodes { headRefOid } } }
+}"""
+STACK_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { stack { entries(first: 50) { nodes {
+    position pullRequest { number title state viewerDidAuthor headRefName headRefOid baseRefName } } } } } }
 }"""
 RESOLVE = "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
 
@@ -400,6 +407,37 @@ def linearize(pr, wt, meta, session, scratch, conv, start=None):
     return session, True
 
 
+def below(pr):
+    """The open PRs under this one in its GitHub stack, bottom first: none outside a stack."""
+    owner, name = REPO.split("/")
+    stack = gh("graphql", "-f", f"query={STACK_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}",
+               "-F", f"number={pr}")["data"]["repository"]["pullRequest"]["stack"]
+    nodes = sorted(stack["entries"]["nodes"], key=lambda n: n["position"]) if stack else []
+    under = itertools.takewhile(lambda p: p["number"] != pr, (n["pullRequest"] for n in nodes))
+    return [p for p in under if p["state"] == "OPEN"]
+
+
+def restack(pr, scratch):
+    """Brings every branch under this PR in its stack onto its own base, bottom first, and pushes the ones that
+    moved: the bottom takes the trunk, each one above replays its own commits (fork()). GitHub tests a stacked PR
+    against the trunk, not its base, so a conflict with the trunk clears only once every branch below holds it.
+    Each branch takes its PR's fix lock. False when Codex is at its usage limit."""
+    for meta in below(pr):
+        n = meta["number"]
+        if not meta["viewerDidAuthor"]:
+            die(f"#{n}, under #{pr} in its stack, is not mine: restack it by hand")
+        with open(names.lock(REPO, n, ".fix"), "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                die(f"a fix pass runs on #{n}, under #{pr} in its stack")
+            wt = worktree(meta, {}, False)
+            if not take_base(n, wt, meta, None, scratch, project_conventions(wt, meta, []))[1]:
+                return False
+            land(wt, meta["headRefName"], meta["headRefOid"])
+    return True
+
+
 def take_base(pr, wt, meta, *args):
     """Brings the base in the way the project wants it: `fix.base_update`. A PR whose own commits start after a
     commit the base does not hold (a merged or rewritten base, fork()) is linearized in either mode: a merge would
@@ -560,6 +598,8 @@ def run(pr, merge_only=False):
     try:
         if conflict or catch_up:
             step("merging")
+            if conflict and not restack(pr, scratch):
+                return {"pr": pr, "status": "limited", "worktree": wt, "session": state.get("session")}
             session, merged = take_base(pr, wt, meta, state.get("session"), scratch, conv)
             if not merged:
                 return {"pr": pr, "status": "limited", "worktree": wt, "session": session}

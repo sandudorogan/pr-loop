@@ -167,6 +167,17 @@ replay the patch on `main`. Codex found no file to change and answered `no-chang
 merges added the third and fourth merge commit. Replaying old commits brings back old conflicts, so a branch
 with merges becomes one commit; iprally squash-merges to `main` anyway.
 
+**D47. A conflicting stacked PR restacks the PRs below it** (2026-12-08). Before a pass on a `CONFLICTING` PR in
+a GitHub stack brings its base in, `restack()` walks the open PRs below it (`PullRequest.stack`, bottom first). Each
+takes its PR's fix lock and its own base (`take_base()`: the bottom takes the trunk, each one above replays its own
+commits, D46), and the ones that moved are pushed with lease. A PR below that is not mine stops the pass. *Why:*
+GitHub tests a stacked PR against the stack's trunk, not its base. iprally#18257 sat `CONFLICTING` on
+`autosave.cljs` against `main` while its head was a fast-forward of its base, and every pass answered `no-changes:
+base already in`. Only that PR's own patch conflicts with `main`, but the trunk has to reach it through every branch
+below, or its diff against its base fills with `main`'s commits. The fix lane works my PRs only, and the pass
+checks that each PR below is mine before it pushes that branch. A PR above follows on its own pass, from its
+now rewritten base.
+
 **D46. A stacked PR brings in only its own commits, and a dead merge never parks a PR** (2026-12-08). Before
 it brings the base in, `pr_fix.py` finds where the PR's own commits start (`fork()`): the PR's last commit from
 its former base when GitHub retargeted the PR after that base merged, else the base's old tip when the base was

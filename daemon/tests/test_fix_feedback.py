@@ -399,6 +399,23 @@ class Worktree(unittest.TestCase):
         self.assertEqual(Path(self.wt, "parent").read_text(), "v1 and the child")
 
 
+    def test_a_stacked_pr_puts_the_branch_under_it_on_the_trunk_then_replays_its_own_commits(self):
+        tip = self.stack()
+        self.move_main()
+        parent = {"number": 8, "title": "Parent", "state": "OPEN", "viewerDidAuthor": True, "headRefName": "p",
+                  "headRefOid": tip, "baseRefName": "main"}
+        os.makedirs(os.path.dirname(fix.names.lock(fix.REPO, 8, ".fix")), exist_ok=True)
+        with patch.object(fix, "below", return_value=[parent]), patch.object(fix, "codex") as codex, \
+                patch.dict(fix.FIX, base_update="rebase"):
+            self.assertTrue(fix.restack(7, self.dir.name))
+            out = fix.take_base(7, self.wt, {"baseRefName": "p", "title": "Child"}, "s", self.dir.name, None)
+        self.assertEqual(out, ("s", True))
+        codex.assert_not_called()
+        pushed = self.git("ls-remote", "origin", "refs/heads/p").split()[0]
+        self.assertEqual(self.git("log", "--format=%s", f"origin/main..{pushed}"), "parent")
+        self.assertEqual(self.git("log", "--format=%s", "origin/p..HEAD", cwd=self.wt), "parent")
+        self.assertEqual(Path(self.wt, "other").read_text(), "main moved")
+
 class Headline(unittest.TestCase):
     def test_an_agent_thread_reads_its_reviewer_and_title(self):
         body = "<!-- agent-review: reviewer=opus round=1 sha=h -->\n**[high] One sub per hop**\n\nbody"
@@ -423,9 +440,11 @@ class MergeOnly(unittest.TestCase):
                 patch.object(fix, "save"), patch.object(fix, "checks", return_value=[]), \
                 patch.object(fix, "feedback") as feedback, patch.object(fix, "worktree", return_value="/wt") as wt, \
                 patch.object(fix, "project_conventions"), patch.object(fix, "take_base", return_value=("s", True)), \
+                patch.object(fix, "restack", return_value=True) as restack, \
                 patch.object(fix, "land", return_value="p") as land, patch.object(fix, "progress") as progress:
             out = fix.run(1, merge_only=True)
         feedback.assert_not_called()
+        self.restacked = restack.called
         self.steps = [c.args[1] for c in progress.call_args_list]
         return out, wt, land
 
@@ -435,6 +454,7 @@ class MergeOnly(unittest.TestCase):
         wt.assert_called_once_with(unittest.mock.ANY, {}, False)
         land.assert_called_once_with("/wt", "b", "h")
         self.assertEqual(self.steps, ["collecting", "merging", "pushing"])
+        self.assertTrue(self.restacked)
 
     def test_no_conflict_left_is_nothing_to_fix(self):
         out, wt, land = self.run_pass("MERGEABLE")
@@ -500,6 +520,22 @@ class RewriteHistory(unittest.TestCase):
     def test_no_request_leaves_the_history_alone(self):
         _, calls = self.run_pass(False)
         self.assertEqual(calls, ["commit", "land"])
+
+class Restack(unittest.TestCase):
+    def test_the_open_prs_under_this_one_bottom_first(self):
+        node = lambda pos, n, state="OPEN": {"position": pos, "pullRequest": {"number": n, "state": state}}
+        nodes = [node(4, 18257), node(2, 18247), node(1, 18246, "MERGED"), node(5, 18260), node(3, 18248)]
+        page = lambda stack: {"data": {"repository": {"pullRequest": {"stack": stack}}}}
+        with patch.object(fix, "gh", return_value=page({"entries": {"nodes": nodes}})):
+            self.assertEqual([p["number"] for p in fix.below(18257)], [18247, 18248])
+        with patch.object(fix, "gh", return_value=page(None)):
+            self.assertEqual(fix.below(1), [])
+
+    def test_a_pr_under_it_that_is_not_mine_stops_the_pass(self):
+        with patch.object(fix, "below", return_value=[{"number": 8, "viewerDidAuthor": False}]), \
+                self.assertRaises(SystemExit):
+            fix.restack(7, "scratch")
+
 
 class TakeBase(unittest.TestCase):
     def test_the_project_setting_picks_merge_or_rebase_and_a_base_without_the_start_rebases(self):
