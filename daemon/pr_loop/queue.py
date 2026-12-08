@@ -597,8 +597,9 @@ def fix(pr, first):
     except ValueError:
         res = {}
     status, note = res.get("status", "error"), fix_note(res, out.stderr, knobs["gates"])
-    log(repo, n, f"fix {status}: {note}" + (", retrying on the next refresh" if status == "limited" else ""))
-    if status == "limited":
+    retry = status in ("limited", "busy")
+    log(repo, n, f"fix {status}: {note}" + (", retrying on the next refresh" if retry else ""))
+    if retry:
         return
     last = load(repo, FIXES).get(str(n), {})
     errors = (last.get("errors", 0) if last.get("sha") == head else 0) + 1 if status in ("error", "tests-red") else 0

@@ -258,6 +258,7 @@ review status   posted · clean · failed · limited · baseline · unchanged ·
                 skipped = no enabled reviewer, or the lane is off
 review verdict  clean · quality-only · posted          (READY = clean, quality-only)
 fix status      pushed · refuted-only · no-changes · nothing-to-fix · ci-stuck · tests-red · limited · error
+                limited, busy (a fix lock another pass holds) = logged, not recorded, retried on the next refresh
                 SETTLED = nothing-to-fix, refuted-only, no-changes
 ```
 

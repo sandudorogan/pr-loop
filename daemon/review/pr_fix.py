@@ -28,7 +28,7 @@ own commits start after a commit the base does not hold: a squash-merged or rewr
 A conflicting PR in a GitHub stack first puts the PRs below it on their bases, bottom first (restack()): GitHub
 tests it against the stack's trunk, not its base.
 Prints one JSON result whose `status` is pushed | refuted-only | no-changes |
-nothing-to-fix | ci-stuck | tests-red | limited. A tests-red pass leaves its work in the worktree;
+nothing-to-fix | ci-stuck | tests-red | limited | busy (another pass holds a fix lock this one needs). A tests-red pass leaves its work in the worktree;
 the next pass on the same head tests it again and carries on from there, and a new head discards it, as does
 a base that moved under a conflict: its merge is what the gates lack.
 Any other local change (a pass that died mid-way, even mid-merge) is stashed, never lost.
@@ -417,6 +417,22 @@ def below(pr):
     return [p for p in under if p["state"] == "OPEN"]
 
 
+class Busy(Exception):
+    """Another pass holds a PR's fix lock: the daemon tries again on its next refresh and counts no error."""
+
+
+@contextlib.contextmanager
+def locked(pr, where=""):
+    """Holds the PR's fix lock across processes, or raises Busy."""
+    os.makedirs(os.path.dirname(names.lock(REPO, pr)), exist_ok=True)
+    with open(names.lock(REPO, pr, ".fix"), "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Busy(f"a fix pass runs on #{pr}{where}") from None
+        yield
+
+
 def restack(pr, scratch):
     """Brings every branch under this PR in its stack onto its own base, bottom first, and pushes the ones that
     moved: the bottom takes the trunk, each one above replays its own commits (fork()). GitHub tests a stacked PR
@@ -426,11 +442,7 @@ def restack(pr, scratch):
         n = meta["number"]
         if not meta["viewerDidAuthor"]:
             die(f"#{n}, under #{pr} in its stack, is not mine: restack it by hand")
-        with open(names.lock(REPO, n, ".fix"), "w") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                die(f"a fix pass runs on #{n}, under #{pr} in its stack")
+        with locked(n, f", under #{pr} in its stack"):
             wt = worktree(meta, {}, False)
             if not take_base(n, wt, meta, None, scratch, project_conventions(wt, meta, []))[1]:
                 return False
@@ -703,13 +715,11 @@ def main():
         state = load(a.pr)
         return print(json.dumps(feedback(a.pr, meta["headRefOid"], state) + failed_jobs(checks(meta["headRefOid"]), state),
                                 indent=2))
-    os.makedirs(os.path.dirname(names.lock(REPO, a.pr)), exist_ok=True)
-    with open(names.lock(REPO, a.pr, ".fix"), "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            die(f"another fix pass runs on #{a.pr}")
-        print(json.dumps(run(a.pr, a.merge_only), indent=2))
+    try:
+        with locked(a.pr):
+            print(json.dumps(run(a.pr, a.merge_only), indent=2))
+    except Busy as busy:
+        print(json.dumps({"pr": a.pr, "status": "busy", "summary": str(busy)}))
 
 
 if __name__ == "__main__":

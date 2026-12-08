@@ -91,10 +91,11 @@ class Remember(Store):
         self.fix(pr(1), "nothing-to-fix")
         self.assertEqual((self.outcome(), db.history()[0]["fixes_pushed"]), ("nothing-to-fix", 2))
 
-    def test_a_limited_fix_pass_leaves_the_row_alone(self):
+    def test_a_limited_or_busy_fix_pass_leaves_the_rows_alone_and_counts_no_error(self):
         self.handle(pr(1), ("posted", "opus"))
-        self.fix(pr(1), "limited")
-        self.assertEqual(self.outcome(), "posted")
+        for status in ("limited", "busy"):
+            self.fix(pr(1), status)
+            self.assertEqual((self.outcome(), rq.load(MONOREPO, rq.FIXES).get("1")), ("posted", None), status)
 
     def test_a_new_result_reopens_a_closed_entry(self):
         self.handle(pr(1), ("posted", "opus"))

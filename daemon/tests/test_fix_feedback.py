@@ -531,6 +531,14 @@ class Restack(unittest.TestCase):
         with patch.object(fix, "gh", return_value=page(None)):
             self.assertEqual(fix.below(1), [])
 
+    def test_a_fix_lock_another_pass_holds_is_busy(self):
+        with fix.locked(8):
+            with self.assertRaisesRegex(fix.Busy, "#8, under #7"), \
+                    patch.object(fix, "below", return_value=[{"number": 8, "viewerDidAuthor": True}]):
+                fix.restack(7, "scratch")
+        with fix.locked(8):
+            pass
+
     def test_a_pr_under_it_that_is_not_mine_stops_the_pass(self):
         with patch.object(fix, "below", return_value=[{"number": 8, "viewerDidAuthor": False}]), \
                 self.assertRaises(SystemExit):
