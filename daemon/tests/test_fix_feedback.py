@@ -1,3 +1,4 @@
+import contextlib
 from pathlib import Path
 import os
 import subprocess
@@ -544,6 +545,17 @@ class Restack(unittest.TestCase):
                 self.assertRaises(SystemExit):
             fix.restack(7, "scratch")
 
+
+class Fetch(unittest.TestCase):
+    def test_a_lost_ref_lock_race_fetches_again_and_another_failure_does_not(self):
+        lost = subprocess.CompletedProcess([], 1, "", "error: cannot lock ref 'refs/remotes/origin/main'")
+        for outs, calls in (([lost, subprocess.CompletedProcess([], 0, "", "")], 2),
+                            ([subprocess.CompletedProcess([], 128, "", "fatal: couldn't find remote ref")], 1)):
+            with patch.object(fix.subprocess, "run", side_effect=outs) as run, patch.object(fix.time, "sleep"), \
+                    patch.object(fix, "die", side_effect=SystemExit) as die:
+                with contextlib.suppress(SystemExit):
+                    fix.fetch("main", cwd="/wt")
+            self.assertEqual((run.call_count, die.called), (calls, calls == 1))
 
 class TakeBase(unittest.TestCase):
     def test_the_project_setting_picks_merge_or_rebase_and_a_base_without_the_start_rebases(self):

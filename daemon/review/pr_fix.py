@@ -98,6 +98,19 @@ def sh(args, cwd=REPO_ROOT, timeout=600, check=True):
     return out.stdout
 
 
+
+def fetch(*refs, cwd=None):
+    """git fetch from origin, again after a lost ref-lock race: every worktree shares refs/remotes/origin/*, and a
+    parallel pass may be updating the same ref."""
+    for wait in (1, 3, 0):
+        out = subprocess.run(["git", "fetch", "-q", "origin", *refs], cwd=cwd or REPO_ROOT,
+                             capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+        if not out.returncode or "cannot lock ref" not in out.stderr or not wait:
+            break
+        time.sleep(wait)
+    if out.returncode:
+        die(f"git fetch origin {' '.join(refs)}… exited {out.returncode}\n{out.stderr.strip()[-2000:]}")
+
 def gh(*args):
     return json.loads(sh(["gh", "api", *args]) or "null")
 
@@ -247,7 +260,7 @@ def worktree(meta, red, resume):
     else:
         wt = os.path.join(names.worktrees(REPO_ROOT), branch.replace("/", "+"))
         wt = f"{wt}-{meta['number']}" if os.path.exists(wt) else wt
-        sh(["git", "fetch", "origin", branch])
+        fetch(branch)
         local = subprocess.run(["git", "rev-parse", "--verify", "-q", f"refs/heads/{branch}"], cwd=REPO_ROOT,
                                capture_output=True).returncode == 0
         sh(["git", "worktree", "add", wt, branch] if local else
@@ -257,7 +270,7 @@ def worktree(meta, red, resume):
     if stray:
         sh(["git", "stash", "push", "-q", "-u", "-m", f"pr_fix: stray changes at {head[:12]}", "--", *stray], cwd=wt)
     left = dirty(wt)
-    sh(["git", "fetch", "origin", head], cwd=wt)
+    fetch(head, cwd=wt)
     if left and not resume:
         sh(["git", "reset", "-q", "--hard", head], cwd=wt)
         sh(["git", "clean", "-fdq", "--", *left], cwd=wt)
@@ -298,7 +311,7 @@ def fix_prompt(pr, meta, feedback_path, conv):
 
 def project_conventions(wt, meta, items):
     """The conventions for the paths the feedback names and the paths the branch changes."""
-    sh(["git", "fetch", "-q", "origin", meta["baseRefName"]], cwd=wt)
+    fetch(meta["baseRefName"], cwd=wt)
     diff = sh(["git", "diff", "--name-only", f"origin/{meta['baseRefName']}...HEAD"], cwd=wt).splitlines()
     return conventions.collect(wt, [*(i["path"] for i in items if i.get("path")), *diff])
 
@@ -341,7 +354,7 @@ def merge(pr, wt, meta, session, scratch, conv):
     """Merges the base into the branch and commits it; Codex resolves any conflict.
     (session, False) when Codex is at its usage limit."""
     base = f"origin/{meta['baseRefName']}"
-    sh(["git", "fetch", "-q", "origin", meta["baseRefName"]], cwd=wt)
+    fetch(meta["baseRefName"], cwd=wt)
     with committed(wt):
         out = git(wt, "merge", "--no-edit", "-q", base)
         if out.returncode:
@@ -371,10 +384,10 @@ def fork(pr, wt, meta):
     the base does not hold of: the PR's last commit from its merged former base (former()), the base's old tip when
     the base was rewritten under the PR (git finds it in the reflog of origin/<base>). Else the merge base."""
     base = f"origin/{meta['baseRefName']}"
-    sh(["git", "fetch", "-q", "origin", meta["baseRefName"]], cwd=wt)
+    fetch(meta["baseRefName"], cwd=wt)
     old = former(pr)
     if old:
-        sh(["git", "fetch", "-q", "origin", old], cwd=wt)
+        fetch(old, cwd=wt)
     points = (old and git(wt, "merge-base", old, "HEAD").stdout.strip(),
               git(wt, "merge-base", "--fork-point", base, "HEAD").stdout.strip())
     return next((p for p in points if p and not ancestor(wt, p, base)), None) or \
