@@ -216,9 +216,9 @@ class Prompts(Checkout):
         conv = self.collect()
         meta = {"headRefName": "f", "headRefOid": "h" * 40, "baseRefName": "main"}
         for prompt in (pr_fix.fix_prompt(7, meta, "/s/feedback.json", conv),
-                       pr_fix.merge_prompt(7, meta, ["a.py"], conv)):
+                       pr_fix.merge_prompt(7, meta, ["a.py"], conv, {"DOING": "d", "BASE_DIFF": "b", "PR_DIFF": "p"})):
             self.assertIn("<conventions>\n### AGENTS.md\n\nfix rules\n</conventions>", prompt)
-            self.assertNotIn("{CONVENTIONS}", prompt)
+            self.assertNotRegex(prompt, r"\{(CONVENTIONS|DOING|BASE_DIFF|PR_DIFF)\}")
 
 
 class QualitySkip(Checkout):

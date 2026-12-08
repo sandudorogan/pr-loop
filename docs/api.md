@@ -834,7 +834,7 @@ by mtime (§4.5).
 | `fix.test_retries` | int 0–5 | `TEST_RETRIES = 2` | Codex retries after a red test gate |
 | `fix.ci_apps` | [string] | `checks()` keeps `github-actions` only | GitHub App slugs whose check runs count as CI |
 | `fix.ci_tries` | int 1–10 | `CI_TRIES = 3` | refuted looks at one red job before `ci-stuck` |
-| `fix.base_update` | `merge` \| `rebase` | `merge`; iprally's built-in override `rebase` | how a conflict or a `ci-stuck` retry brings the base in. `rebase` = `linearize()`: rebase, or one commit of the patch when the branch has merge commits, then a force-push with lease (D45) |
+| `fix.base_update` | `merge` \| `rebase` | `merge`; iprally's built-in override `rebase` | how a conflict or a `ci-stuck` retry brings the base in. `rebase` = `linearize()`: rebase, or one commit of the patch when the branch has merge commits, then a force-push with lease (D45). A PR whose own commits start after a commit the base does not hold (a merged or rewritten base) is linearized in either mode (D46) |
 | `fix.gates` | [gate] ≤ 10 | `gate()`, `karma()`, `namespaces()`, `NODE` in `pr_fix.py` | the fixer's local checks, in order (§4.9). Default `[]`; iprally's built-in override reproduces today's cljfmt + Karma |
 | `scope.enabled` | bool | PR Lens | the scope lane (D38) on every PR of the to-do list |
 | `scope.workers` | int 1–8 | PR Lens `workers = 2` | scope pool size; one shared pool in either `lanes.separate` mode |

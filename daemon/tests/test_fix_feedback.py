@@ -186,7 +186,7 @@ class Worktree(unittest.TestCase):
         self.git("checkout", "-q", "main")
         self.git("branch", "-q", "-D", "f")
         real = fix.sh
-        self.patches = [patch.object(fix, "REPO_ROOT", self.root),
+        self.patches = [patch.object(fix, "REPO_ROOT", self.root), patch.object(fix, "former", return_value=None),
                         patch.object(fix, "sh", lambda args, cwd=None, **kw: real(args, cwd or self.root, **kw))]
         for p in self.patches:
             p.start()
@@ -333,6 +333,72 @@ class Worktree(unittest.TestCase):
         self.assertEqual(self.git("ls-remote", "origin", "refs/heads/f").split()[0], moved)
 
 
+    def test_a_merge_a_killed_pass_left_open_is_ended_and_its_files_stashed(self):
+        self.move_main("feature", "main")
+        self.git("fetch", "-q", "origin", cwd=self.wt)
+        subprocess.run(["git", "-C", self.wt, "merge", "-q", "origin/main"], capture_output=True)
+        Path(self.wt, "other").write_text("codex was here")
+        self.worktree({}, False)
+        self.assertFalse(Path(self.git("rev-parse", "--git-path", "MERGE_HEAD", cwd=self.wt)).exists())
+        self.assertEqual((self.git("rev-parse", "HEAD", cwd=self.wt), self.git("status", "--porcelain", cwd=self.wt)),
+                         (self.head, ""))
+        self.assertIn("pr_fix: stray changes", self.git("stash", "list"))
+
+    def test_a_failed_resolution_leaves_no_merge_open(self):
+        self.move_main()
+        self.move_main("feature", "main")
+        edit = lambda wt, *_: (Path(wt, "other").write_text("codex edit"), ("s", {}))[1]
+        with patch.object(fix, "merge_prompt", return_value="p"), \
+                patch.object(fix, "codex", side_effect=edit), self.assertRaises(SystemExit):
+            fix.merge(7, self.wt, {"baseRefName": "main"}, "s", self.dir.name, None)
+        self.assertFalse(Path(self.git("rev-parse", "--git-path", "MERGE_HEAD", cwd=self.wt)).exists())
+        self.assertEqual((self.git("rev-parse", "HEAD", cwd=self.wt), self.git("status", "--porcelain", cwd=self.wt)),
+                         (self.head, ""))
+
+    def parent(self, extra, message="parent"):
+        Path(self.root, "extra").write_text(extra)
+        Path(self.root, "parent").write_text("v1")
+        self.git("add", "extra", "parent")
+        self.git("commit", "-qm", message)
+        return self.git("rev-parse", "HEAD")
+
+    def stack(self):
+        """The PR branch rebuilt as a stacked PR: the parent's commit on branch p, then the PR's own commit, which
+        changes the parent's file. The parent's tip."""
+        self.git("checkout", "-q", "-b", "p", "origin/main")
+        tip = self.parent("old")
+        self.git("push", "-q", "origin", "p")
+        self.git("reset", "-q", "--hard", tip, cwd=self.wt)
+        self.commit("parent", "v1 and the child", cwd=self.wt)
+        return tip
+
+    def test_a_rewritten_base_replays_only_the_prs_own_commits(self):
+        self.stack()
+        self.git("checkout", "-q", "-B", "p", "origin/main")
+        self.parent("rewritten")
+        self.commit("parent2", "a fix to the parent")
+        self.git("push", "-q", "-f", "origin", "p")
+        with patch.object(fix, "codex") as codex:
+            out = fix.linearize(7, self.wt, {"baseRefName": "p", "title": "Add the child"}, "s", self.dir.name, None)
+        self.assertEqual(out, ("s", True))
+        codex.assert_not_called()
+        self.assertEqual(self.git("log", "--format=%s", "origin/p..HEAD", cwd=self.wt), "parent")
+        self.assertEqual(Path(self.wt, "parent2").read_text(), "a fix to the parent")
+
+    def test_a_squash_merged_former_base_replays_only_the_prs_own_commits_in_merge_mode_too(self):
+        tip = self.stack()
+        self.git("checkout", "-q", "main")
+        self.parent("old", "Parent (#1)")
+        self.git("push", "-q", "origin", "main")
+        with patch.object(fix, "former", return_value=tip), patch.object(fix, "codex") as codex, \
+                patch.dict(fix.FIX, base_update="merge"):
+            out = fix.take_base(7, self.wt, {"baseRefName": "main", "title": "Add the child"}, "s", self.dir.name, None)
+        self.assertEqual(out, ("s", True))
+        codex.assert_not_called()
+        self.assertEqual(self.branch(), (["parent"], ""))
+        self.assertEqual(Path(self.wt, "parent").read_text(), "v1 and the child")
+
+
 class Headline(unittest.TestCase):
     def test_an_agent_thread_reads_its_reviewer_and_title(self):
         body = "<!-- agent-review: reviewer=opus round=1 sha=h -->\n**[high] One sub per hop**\n\nbody"
@@ -435,13 +501,13 @@ class RewriteHistory(unittest.TestCase):
         _, calls = self.run_pass(False)
         self.assertEqual(calls, ["commit", "land"])
 
-
 class TakeBase(unittest.TestCase):
-    def test_the_project_setting_picks_merge_or_rebase(self):
-        with patch.object(fix, "merge", return_value="merged"), patch.object(fix, "linearize", return_value="linear"):
-            for mode, out in (("merge", "merged"), ("rebase", "linear")):
-                with patch.dict(fix.FIX, base_update=mode):
-                    self.assertEqual(fix.take_base(1), out)
+    def test_the_project_setting_picks_merge_or_rebase_and_a_base_without_the_start_rebases(self):
+        with patch.object(fix, "fork", return_value="start"), patch.object(fix, "merge", return_value="merged"), \
+                patch.object(fix, "linearize", return_value="linear"):
+            for mode, held, out in (("merge", True, "merged"), ("rebase", True, "linear"), ("merge", False, "linear")):
+                with patch.dict(fix.FIX, base_update=mode), patch.object(fix, "ancestor", return_value=held):
+                    self.assertEqual(fix.take_base(1, "wt", {"baseRefName": "main"}), out)
 
 
 if __name__ == "__main__":

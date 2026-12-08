@@ -23,14 +23,15 @@ its run has not finished yet (GitHub refuses a rerun before). A rerun is a new j
 comes back to Codex with the earlier refutations, CI_TRIES looks in a row at most; after that the job
 waits for a human. A conflict with the base is merged first, as its own commit, with Codex resolving
 the markers; a project with `fix.base_update` "rebase" puts the branch on the base instead (linearize()),
-and so does any pass whose feedback asks for a linear history (Codex sets `rewrite_history`).
+and so does any pass whose feedback asks for a linear history (Codex sets `rewrite_history`), and any PR whose
+own commits start after a commit the base does not hold: a squash-merged or rewritten parent of a stack (fork()).
 Prints one JSON result whose `status` is pushed | refuted-only | no-changes |
 nothing-to-fix | ci-stuck | tests-red | limited. A tests-red pass leaves its work in the worktree;
 the next pass on the same head tests it again and carries on from there, and a new head discards it, as does
 a base that moved under a conflict: its merge is what the gates lack.
-Any other local change (a pass that died mid-way) is stashed, never lost.
+Any other local change (a pass that died mid-way, even mid-merge) is stashed, never lost.
 """
-import argparse, calendar, fcntl, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, calendar, contextlib, fcntl, json, os, re, shutil, subprocess, sys, tempfile, time
 
 DIR = os.path.dirname(os.path.realpath(__file__))
 sys.path[:0] = [DIR, os.path.dirname(DIR)]
@@ -63,6 +64,17 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
       pageInfo { hasNextPage endCursor }
       nodes { id isResolved isOutdated path line
               comments(first: 50) { nodes { databaseId author { login } body } } } } } }
+}"""
+FORMER_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT]) {
+      nodes { ... on BaseRefChangedEvent { previousRefName } ... on AutomaticBaseChangeSucceededEvent { oldBase } } } } }
+}"""
+MERGED_QUERY = """
+query($owner: String!, $name: String!, $branch: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(headRefName: $branch, states: MERGED, last: 1) { nodes { headRefOid } } }
 }"""
 RESOLVE = "mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }"
 
@@ -233,6 +245,7 @@ def worktree(meta, red, resume):
                                capture_output=True).returncode == 0
         sh(["git", "worktree", "add", wt, branch] if local else
            ["git", "worktree", "add", "-b", branch, wt, f"origin/{branch}"])
+    unjam(wt)
     stray = dirty(wt) - set(red.get("paths", []))
     if stray:
         sh(["git", "stash", "push", "-q", "-u", "-m", f"pr_fix: stray changes at {head[:12]}", "--", *stray], cwd=wt)
@@ -241,16 +254,27 @@ def worktree(meta, red, resume):
     if left and not resume:
         sh(["git", "reset", "-q", "--hard", head], cwd=wt)
         sh(["git", "clean", "-fdq", "--", *left], cwd=wt)
-    ancestor = lambda a, b: subprocess.run(["git", "merge-base", "--is-ancestor", a, b], cwd=wt).returncode == 0
-    if ancestor("HEAD", head):
+    if ancestor(wt, "HEAD", head):
         sh(["git", "merge", "--ff-only", "-q", head], cwd=wt)
-    elif not ancestor(head, "HEAD"):
+    elif not ancestor(wt, head, "HEAD"):
         sh(["git", "reset", "-q", "--hard", head], cwd=wt)
     return wt
 
 
-def merge_prompt(pr, meta, files, conv):
-    return (conventions.fill(open(MERGE_PROMPT).read(), conv)
+def unjam(wt):
+    """Ends the merge, cherry-pick or rebase a killed pass left open: a pass timeout kills it before any cleanup.
+    Left open, git refuses every later stash and merge. Its files stay, and go on as stray changes."""
+    if any(os.path.exists(os.path.join(wt, sh(["git", "rev-parse", "--git-path", d], cwd=wt).strip()))
+           for d in ("rebase-merge", "rebase-apply")):
+        sh(["git", "rebase", "--abort"], cwd=wt)
+    sh(["git", "reset", "-q"], cwd=wt)
+
+
+def merge_prompt(pr, meta, files, conv, sides):
+    text = conventions.fill(open(MERGE_PROMPT).read(), conv)
+    for key, value in sides.items():
+        text = text.replace(f"{{{key}}}", value)
+    return (text
             .replace("{FILES}", "\n".join(f"- `{f}`" for f in files))
             .replace("{BRIEF}", brief({"pr": pr, "branch": meta["headRefName"]}))
             .replace("{PR}", str(pr)).replace("{REPO}", REPO).replace("{BASE}", f"origin/{meta['baseRefName']}")
@@ -272,55 +296,118 @@ def project_conventions(wt, meta, items):
     return conventions.collect(wt, [*(i["path"] for i in items if i.get("path")), *diff])
 
 
+def git(wt, *args):
+    return subprocess.run(["git", *args], cwd=wt, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+
+def ancestor(wt, a, b):
+    return not git(wt, "merge-base", "--is-ancestor", a, b).returncode
+
+
+@contextlib.contextmanager
+def committed(wt, back=None):
+    """Resets the worktree to `back` (default: HEAD at entry) unless the block moves HEAD: a merge or cherry-pick
+    left open makes git refuse every later stash and merge, and every pass on the PR fails the same way."""
+    entry = sh(["git", "rev-parse", "HEAD"], cwd=wt).strip()
+    try:
+        yield
+    finally:
+        if sh(["git", "rev-parse", "HEAD"], cwd=wt).strip() == entry:
+            sh(["git", "reset", "-q", "--hard", back or entry], cwd=wt)
+
+
+def resolve(pr, wt, meta, session, scratch, conv, out, sides):
+    """Codex resolves the conflicts a failed merge or cherry-pick (`out`) left, and stages them.
+    `sides` fills the merge prompt: what is in progress, and the diff of each side. (session, None) at the usage limit."""
+    files = sh(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt).split()
+    if not files:
+        die(f"{sides['DOING']} failed\n{out.stderr.strip()[-2000:]}")
+    session, result = codex(wt, merge_prompt(pr, meta, files, conv, sides), session, scratch)
+    if result is not None:
+        if sh(["git", "grep", "-lE", "^(<<<<<<<|>>>>>>>)( |$)", "--", *files], cwd=wt, check=False).strip():
+            die(f"codex left conflict markers in {wt}")
+        sh(["git", "add", "-A"], cwd=wt)
+    return session, result
+
+
 def merge(pr, wt, meta, session, scratch, conv):
     """Merges the base into the branch and commits it; Codex resolves any conflict.
     (session, False) when Codex is at its usage limit."""
     base = f"origin/{meta['baseRefName']}"
     sh(["git", "fetch", "-q", "origin", meta["baseRefName"]], cwd=wt)
-    out = subprocess.run(["git", "merge", "--no-edit", "-q", base], cwd=wt, capture_output=True, text=True)
-    if not out.returncode:
-        return session, True
-    files = sh(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt).split()
-    try:
-        if not files:
-            die(f"git merge {base} failed\n{out.stderr.strip()[-2000:]}")
-        prompt = merge_prompt(pr, meta, files, conv)
-        session, result = codex(wt, prompt, session, scratch)
-        if result is None:
-            return session, False
-        if sh(["git", "grep", "-lE", "^(<<<<<<<|>>>>>>>)( |$)", "--", *files], cwd=wt, check=False).strip():
-            die(f"codex left conflict markers in {wt}")
-        sh(["git", "add", "-A"], cwd=wt)
-        sh(["git", "commit", "--no-edit", "-q"], cwd=wt)
-        return session, True
-    finally:
-        if sh(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=wt, check=False).strip():
-            sh(["git", "merge", "--abort"], cwd=wt)
+    with committed(wt):
+        out = git(wt, "merge", "--no-edit", "-q", base)
+        if out.returncode:
+            sides = {"DOING": f"`git merge {base}`", "BASE_DIFF": "git diff HEAD...MERGE_HEAD",
+                     "PR_DIFF": "git diff MERGE_HEAD...HEAD"}
+            session, result = resolve(pr, wt, meta, session, scratch, conv, out, sides)
+            if result is None:
+                return session, False
+            sh(["git", "commit", "--no-edit", "-q"], cwd=wt)
+    return session, True
 
 
-def linearize(pr, wt, meta, session, scratch, conv):
-    """Puts the branch on the base tip with no merge commit. A branch without merge commits is rebased. One with
-    them, or whose rebase conflicts, takes the base in one merge (Codex resolves it) and becomes one commit of the
-    whole patch on the base: replaying the old commits brings back the old conflicts.
-    (session, False) when Codex is at its usage limit."""
+def former(pr):
+    """The last head of the PR's former base, when GitHub retargeted the PR because that base was merged. A squash
+    merge leaves the old base's commits on the branch, while the new base holds them only as one squashed commit."""
+    owner, name = REPO.split("/")
+    events = gh("graphql", "-f", f"query={FORMER_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}",
+                "-F", f"number={pr}")["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
+    old = next((e.get("previousRefName") or e.get("oldBase") for e in events), None)
+    merged = old and gh("graphql", "-f", f"query={MERGED_QUERY}", "-f", f"owner={owner}", "-f", f"name={name}",
+                        "-f", f"branch={old}")["data"]["repository"]["pullRequests"]["nodes"]
+    return merged[0]["headRefOid"] if merged else None
+
+
+def fork(pr, wt, meta):
+    """The commit the PR's own commits start after, the common side of every conflict with the base. The first that
+    the base does not hold of: the PR's last commit from its merged former base (former()), the base's old tip when
+    the base was rewritten under the PR (git finds it in the reflog of origin/<base>). Else the merge base."""
     base = f"origin/{meta['baseRefName']}"
     sh(["git", "fetch", "-q", "origin", meta["baseRefName"]], cwd=wt)
-    if not sh(["git", "rev-list", "--merges", f"{base}..HEAD"], cwd=wt).strip():
-        if not subprocess.run(["git", "rebase", "-q", base], cwd=wt, capture_output=True,
-                              stdin=subprocess.DEVNULL).returncode:
+    old = former(pr)
+    if old:
+        sh(["git", "fetch", "-q", "origin", old], cwd=wt)
+    points = (old and git(wt, "merge-base", old, "HEAD").stdout.strip(),
+              git(wt, "merge-base", "--fork-point", base, "HEAD").stdout.strip())
+    return next((p for p in points if p and not ancestor(wt, p, base)), None) or \
+        sh(["git", "merge-base", base, "HEAD"], cwd=wt).strip()
+
+
+def linearize(pr, wt, meta, session, scratch, conv, start=None):
+    """Puts the PR's own commits, those after fork(), on the base tip with no merge commit. Without merge commits
+    they are rebased. With them, or when the rebase conflicts, the whole own patch lands as one commit: one
+    cherry-pick, Codex resolving its conflicts. Replaying the commits one by one brings back old conflicts.
+    (session, False) when Codex is at its usage limit."""
+    base = f"origin/{meta['baseRefName']}"
+    start, head = start or fork(pr, wt, meta), sh(["git", "rev-parse", "HEAD"], cwd=wt).strip()
+    if not sh(["git", "rev-list", "--merges", f"{start}..HEAD"], cwd=wt).strip():
+        if not git(wt, "rebase", "-q", "--onto", base, start).returncode:
             return session, True
         sh(["git", "rebase", "--abort"], cwd=wt)
-    session, merged = merge(pr, wt, meta, session, scratch, conv)
-    if merged:
-        sh(["git", "reset", "-q", "--soft", base], cwd=wt)
-        sh(["git", "commit", "-q", "-m", meta["title"], "-m", f"Replayed on {base} as one commit, without the "
-            "merge commits the branch had."], cwd=wt)
-    return session, merged
+    patch = sh(["git", "commit-tree", "HEAD^{tree}", "-p", start, "-m", meta["title"]], cwd=wt).strip()
+    sh(["git", "reset", "-q", "--hard", base], cwd=wt)
+    with committed(wt, head):
+        out = git(wt, "cherry-pick", "--no-commit", patch)
+        if out.returncode:
+            sides = {"DOING": f"putting this PR's own changes on {base} as one commit (`git cherry-pick {patch[:12]}`)",
+                     "BASE_DIFF": f"git diff {start[:12]} HEAD", "PR_DIFF": f"git diff {start[:12]} {patch[:12]}"}
+            session, result = resolve(pr, wt, meta, session, scratch, conv, out, sides)
+            if result is None:
+                return session, False
+        sh(["git", "commit", "-q", "-m", meta["title"], "-m", f"Replayed on {base} as one commit: the branch's own "
+            f"changes since {start[:12]}, without its merge commits."], cwd=wt)
+    return session, True
 
 
-def take_base(*args):
-    """Brings the base in the way the project wants it: `fix.base_update`."""
-    return (linearize if FIX["base_update"] == "rebase" else merge)(*args)
+def take_base(pr, wt, meta, *args):
+    """Brings the base in the way the project wants it: `fix.base_update`. A PR whose own commits start after a
+    commit the base does not hold (a merged or rewritten base, fork()) is linearized in either mode: a merge would
+    bring the old base's commits back to conflict with their squashed or rewritten copies."""
+    start = fork(pr, wt, meta)
+    if FIX["base_update"] == "rebase" or not ancestor(wt, start, f"origin/{meta['baseRefName']}"):
+        return linearize(pr, wt, meta, *args, start=start)
+    return merge(pr, wt, meta, *args)
 
 
 def dirty(wt):

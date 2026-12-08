@@ -167,6 +167,22 @@ replay the patch on `main`. Codex found no file to change and answered `no-chang
 merges added the third and fourth merge commit. Replaying old commits brings back old conflicts, so a branch
 with merges becomes one commit; iprally squash-merges to `main` anyway.
 
+**D46. A stacked PR brings in only its own commits, and a dead merge never parks a PR** (2026-12-08). Before
+it brings the base in, `pr_fix.py` finds where the PR's own commits start (`fork()`): the PR's last commit from
+its former base when GitHub retargeted the PR after that base merged, else the base's old tip when the base was
+rewritten (`git merge-base --fork-point`, from the reflog of `origin/<base>`), else the merge base. When the base
+does not hold that start, the pass linearizes in either `fix.base_update` mode: it rebases the own commits
+`--onto` the base, or, on a conflict or with merge commits, cherry-picks the whole own patch as one commit and
+Codex resolves that. A failed merge or cherry-pick resets to the commit the pass started on, and `worktree()`
+ends any merge, cherry-pick or rebase a killed pass left open; its files go to the stray-change stash.
+*Why:* on Dec 7–8 three of my PRs failed every pass. iprally#18333 and #18335 sit on parents that `linearize()`
+rewrote, and a merge of the new parent re-fought the parent's own work against its rewritten copy: 46 conflict
+hunks in 9 files, and Codex left markers every time. The own commits alone conflict in 3 files. iprally#18254 sat
+on a stack that was squash-merged to `main`. GitHub retargeted it, and its merge of `main` conflicted in 27
+files; its own patch conflicts in 5. One of those failed passes then hit `git merge --abort`, which refuses when
+Codex has edited a file the merge touched. The worktree stayed mid-merge, and the next 31 passes died in 9 s on
+`could not write index`.
+
 **D37. `no-auto-fix` still merges a conflicting base** (2026-11-13). On a labeled PR of mine that conflicts with
 its base, the fix lane runs `pr_fix.py run --merge-only`: it merges the base (Codex resolves the markers), pushes,
 and hands Codex no feedback and no red CI. A project whose `fix.enabled` is false still merges nothing. A fix

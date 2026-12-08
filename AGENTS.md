@@ -46,7 +46,7 @@ One process serves every project. Clients (the CLI, the app) read and change its
   is listed `no-checkout`, and its PRs are `skipped` rows. The daemon logs `projects: …` when the list changes.
 - **New projects take the defaults:** both lanes on. Built-in overrides: `iprally/gitops` has review off, `iprally/iprally` has its fixer gates and `fix.base_update: "rebase"`.
 - **Review lane:** my PRs, PRs that request my review, PRs assigned to me, PRs I reviewed before, in every active project.
-- **Fix lane:** my PRs only. Input = unresolved threads, review bodies on the head, colleagues' reviews (an approval with comments too) and PR comments after the head commit or the last pass's collect, failed Actions jobs, base conflict. A `ci-stuck` PR merges a newer base every 6 h for a fresh run (D44). `fix.base_update` "rebase" (iprally) brings the base in with `linearize()` instead of a merge, and feedback asking for a linear branch makes any project's pass do the same (D45). `no-auto-fix` leaves only the conflict: a merge-only pass.
+- **Fix lane:** my PRs only. Input = unresolved threads, review bodies on the head, colleagues' reviews (an approval with comments too) and PR comments after the head commit or the last pass's collect, failed Actions jobs, base conflict. A `ci-stuck` PR merges a newer base every 6 h for a fresh run (D44). `fix.base_update` "rebase" (iprally) brings the base in with `linearize()` instead of a merge, and feedback asking for a linear branch makes any project's pass do the same (D45). A stacked PR whose base was squash-merged (GitHub retargeted it) or rewritten brings in only its own commits, linearized in either mode (D46). `no-auto-fix` leaves only the conflict: a merge-only pass.
 - **Scope lane** (PR Lens, D38): every PR on the to-do list. Pass 1 summarizes the diff blind to the PR text, pass 2
   judges it against the title and body: `focused` · `some-creep` · `sprawling`. Its own pool and held set, no per-PR
   lock, no `runs` row: it never blocks a review or a fix. Own diff unchanged on a new head = summary kept, no Codex.
@@ -132,7 +132,7 @@ The daemon and each UI are separate trees. They share only the API contract.
 | `daemon/bin/pr-loop` | CLI entry point: puts `daemon/` on `sys.path`, runs `pr_loop.cli.main()`. `daemon/bin/review-queue` is a symlink to it |
 | `daemon/review/pr_review.py` | One reviewer on one PR: scope the round, run the engine, post the review |
 | `daemon/review/pr_fix.py` | One fix pass on one PR: collect feedback, Codex, gate, land, reply/resolve |
-| `daemon/review/prompts/*.md` | Prompt templates. `{PR}`, `{REPO}`, `{HEAD}`, `{BASE}`, `{DIFF_RANGE}`, `{ROUND_NOTE}`, `{BRIEF}`, `{SCHEMA}`, `{FEEDBACK}`, `{FILES}`, `{CONVENTIONS}`; a `{SKILL name}…{/SKILL}` block stays only when the project lists that skill (`{PATH}` = its SKILL.md). No project's rules belong in a prompt |
+| `daemon/review/prompts/*.md` | Prompt templates. `{PR}`, `{REPO}`, `{HEAD}`, `{BASE}`, `{DIFF_RANGE}`, `{ROUND_NOTE}`, `{BRIEF}`, `{SCHEMA}`, `{FEEDBACK}`, `{FILES}`, `{CONVENTIONS}`, and in `merge.md` `{DOING}`, `{BASE_DIFF}`, `{PR_DIFF}` (a merge or a cherry-pick: what is in progress, the diff of each side); a `{SKILL name}…{/SKILL}` block stays only when the project lists that skill (`{PATH}` = its SKILL.md). No project's rules belong in a prompt |
 | `daemon/pr_loop/gates.py` | The project's `fix.gates` (format, then test) run after Codex, `{GATES}` in `fix.md`, the retry prompt. iprally's cljfmt and Karma are its built-in override in `config.DEFAULTS`; a project without gates runs none |
 | `daemon/pr_loop/conventions.py` | A project's own conventions read from the checkout at the PR head (agent files and their `@` includes, contributing doc, editorconfig, formatter configs, skills) → `{CONVENTIONS}`. None found: `needs_conventions` reviewers skip (`no-conventions`) |
 | `daemon/review/*-schema.json` | JSON schemas the engines must return |
@@ -329,6 +329,9 @@ Clear a false clean: run the reviewer with `--force`, or delete its `clean_revie
   Re-run the command by hand and keep all of stderr.
 - **Codex and worktrees.** Codex obeys a global "always work in a worktree" rule. Every prompt that runs
   outside a worktree must say "work here, do not create a worktree or branch".
+- **Stale `mergeable`.** GitHub can keep a PR `CONFLICTING` after a push that made it a fast-forward of its base
+  (iprally#18257). The pass then finds the base in and reports `no-changes: base already in`; `git merge-tree
+  --write-tree origin/<base> origin/<head>` settles which side is right.
 - **Round ranges.** A round diffs `last-reviewed..head` only when that range is linear. A merge or rebase
   falls back to `origin/<base>...head`, or the reviewer blames other PRs' code.
 - **Stale generated packages.** iprally's Karma gate runs the root `npm install --no-save` first (D36), which also
