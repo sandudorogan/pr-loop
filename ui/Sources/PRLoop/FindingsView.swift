@@ -36,7 +36,7 @@ private struct ReviewerRow: View {
                 }
                 Spacer()
                 ForEach(reviewer.counts.nonZero, id: \.severity) {
-                    SeverityCapsule(severity: $0.severity, count: $0.count)
+                    SeverityMark(severity: $0.severity, count: $0.count)
                 }
             }
         }
@@ -51,7 +51,7 @@ private struct TopFindingRow: View {
         OptionalLink(url: finding.url) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    SeverityCapsule(severity: finding.severity)
+                    SeverityMark(severity: finding.severity)
                     Text(finding.title).lineLimit(1).truncationMode(.tail)
                 }
                 Text([finding.location, finding.reviewer].compactMap(\.self).joined(separator: " · "))
@@ -61,21 +61,41 @@ private struct TopFindingRow: View {
     }
 }
 
-private struct SeverityCapsule: View {
+private struct SeverityMark: View {
     let severity: Severity
     var count: Int?
 
     var body: some View {
         let style = SeverityStyle(severity)
-        Label {
-            Text(count.map { "\($0) \(style.label)" } ?? style.label)
-        } icon: {
-            Image(systemName: style.symbol).foregroundStyle(style.tone.color)
+        let word = count.map { "\($0) \(style.label)" } ?? style.label
+        Group {
+            switch style.weight {
+            case .pill:
+                Label {
+                    Text(word)
+                } icon: {
+                    Image(systemName: style.symbol).foregroundStyle(style.tone.color)
+                }
+                .font(.caption)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(.quaternary, in: .capsule)
+            case .icon:
+                icon(style.symbol, count).font(.callout).foregroundStyle(style.tone.color)
+            case .faint:
+                icon(style.symbol, count).font(.caption).foregroundStyle(.tertiary)
+            }
         }
-        .font(.caption)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 1)
-        .background(.quaternary, in: .capsule)
+        .help(word)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(word)
+    }
+
+    private func icon(_ symbol: String, _ count: Int?) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: symbol)
+            if let count { Text(verbatim: "\(count)").monospacedDigit() }
+        }
     }
 }
 
